@@ -21,7 +21,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # the action's default package list includes the retired 'tools' package, so name what we need
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - uses: gradle/actions/setup-gradle@v4
 
