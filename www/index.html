@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Awesome Solitaire</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== MENU ===== -->
+  <section id="menu" class="screen">
+    <div class="menu-bg"></div>
+    <div class="stars s1"></div>
+    <div class="stars s2"></div>
+    <div class="menu-frame"></div>
+    <div class="stage">
+      <div class="menu-card"><div class="menu-card-inner"></div></div>
+      <button class="mi" id="mi-play" data-img="menu-item-1"></button>
+      <button class="mi" id="mi-settings" data-img="menu-item-2"></button>
+      <button class="mi" id="mi-stats" data-img="menu-item-3"></button>
+      <button class="mi" id="mi-help" data-img="menu-item-4"></button>
+      <img class="wolter" src="img/wolter.png" alt="">
+      <button class="info-btn" id="mi-info"></button>
+    </div>
+  </section>
+
+  <!-- ===== SETTINGS ===== -->
+  <section id="settings" class="screen panel">
+    <div class="stage">
+      <button class="back imgbtn" data-img="back-button"></button>
+      <img class="title" src="img/settings.png" alt="Settings">
+      <img class="label" src="img/title-flavor.png" alt="Flavor">
+      <div class="opts">
+        <button class="opt" data-flavor="awesome"></button>
+        <button class="opt" data-flavor="mundane"></button>
+        <button class="opt" data-flavor="lofi"></button>
+      </div>
+      <img class="label" src="img/title-game-mode.png" alt="Game mode">
+      <div class="opts">
+        <button class="opt" data-mode="1"></button>
+        <button class="opt" data-mode="3"></button>
+      </div>
+      <p class="note" id="mode-note"></p>
+      <label class="toggle"><input type="checkbox" id="opt-autofinish"> <span>Auto-finish automatically</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-lefty"> <span>Deck on the left</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-hires"> <span>High-resolution art</span></label>
+    </div>
+  </section>
+
+  <!-- ===== STATS ===== -->
+  <section id="stats" class="screen panel">
+    <div class="stage">
+      <button class="back imgbtn" data-img="back-button"></button>
+      <img class="title" src="img/title-stats.png" alt="Stats">
+      <div id="stats-body"></div>
+      <button class="imgbtn wide" id="reset-stats" data-img="reset-button"></button>
+    </div>
+  </section>
+
+  <!-- ===== HELP ===== -->
+  <section id="help" class="screen panel">
+    <div class="stage scroll">
+      <button class="back imgbtn" data-img="back-button"></button>
+      <img class="title" src="img/title-help.png" alt="Help">
+      <div id="help-body"></div>
+    </div>
+  </section>
+
+  <!-- ===== INFO ===== -->
+  <section id="info" class="screen panel">
+    <div class="stage">
+      <button class="back imgbtn" data-img="back-button"></button>
+      <img class="title" src="img/title-info.png" alt="Info">
+      <img class="wolter big" src="img/wolter.png" alt="">
+      <img class="copyright" src="img/info-copyright.png" alt="">
+      <p class="note">Unofficial Android rebuild of Awesome Solitaire for personal use.<br>Original art &copy; Wolter Group.</p>
+    </div>
+  </section>
+
+  <!-- ===== GAME ===== -->
+  <section id="game" class="screen">
+    <div class="game-bg"></div>
+    <div class="stars s1"></div>
+    <div class="stars s2"></div>
+    <div id="board"></div>
+    <div id="bar">
+      <div id="score-wrap"><img id="x2" class="hidden" src="img/x2badge.png" alt="x2"><span id="score" class="zero">$ 0</span></div>
+      <button id="btn-undo" class="baricon"><img src="img/game-undo.png" alt="Undo"></button>
+      <button id="btn-deal" class="baricon"><img src="img/game-deal.png" alt="Deal"></button>
+      <button id="btn-menu" class="baricon"><img src="img/game-menu.png" alt="Menu"></button>
+    </div>
+    <div id="hotstreak">Hot Streak!</div>
+    <button id="btn-autofinish" class="imgbtn wide hidden" data-img="autofinish-off" data-img-on="autofinish-on"></button>
+    <canvas id="fx"></canvas>
+  </section>
+
+  <!-- ===== DIALOG ===== -->
+  <div id="dialog" class="hidden">
+    <div class="dlg">
+      <div class="dlg-title" id="dlg-title"></div>
+      <div class="dlg-text" id="dlg-text"></div>
+      <div class="dlg-btns" id="dlg-btns"></div>
+    </div>
+  </div>
+
+</div>
+<script src="help.js"></script>
+<script src="hdlist.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

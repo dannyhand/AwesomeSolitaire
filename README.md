@@ -1,0 +1,61 @@
+# Awesome Solitaire (Android rebuild)
+
+A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 2010), made from the art inside my own backed-up IPA (`net.woltergroup.tgd.DiscoSolitaire` v1.1). The original game code was compiled for iOS and can't run on Android, so the Klondike game is rewritten in HTML/JS around the original art and wrapped in a small native Android WebView app.
+
+> Original art, fonts and help text © Wolter Group New York, Inc. This repo is private and for personal use only. Don't publish it.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `www/` | The game: `index.html`, `style.css`, `game.js`, `help.js` (original help text), `hdlist.js` (list of high-res files) |
+| `www/img/` | Original assets decoded from the IPA (iOS "crushed" PNGs and PVRTC textures converted to normal PNG/JPG) |
+| `www/img/hd/` | AI-upscaled versions (Real-ESRGAN) for 1440p screens. Toggle: Settings → High-resolution art |
+| `android/` | Android Studio / Gradle project. `www/` is copied into the APK's assets at build time |
+| `tools/convert.py` | Decodes an IPA's `.app` folder (CgBI PNGs, PVRTC `.pvr`, binary plists) |
+| `tools/upscale.py` | Alpha-aware, colour-preserving Real-ESRGAN upscaler used to make `img/hd/` |
+
+## Features
+
+- Klondike with Draw 1 / Draw 3, tap-to-move and drag-and-drop, unlimited undo, auto-finish
+- Three flavors: Awesome, Mundane, Lo-Fi
+- Parallax star layers that drift and speed up or slow down as you tilt the phone
+- Card flip animations and the bouncing-card win cascade
+- Dollar score with ×2 "Hot Streak!" multiplier (the point values are my guess, not the original's)
+- Per-mode stats: win rate, streaks, fastest win, fewest moves, best score
+- Saves your game if Android closes the app; the back button returns to the menu
+
+## Running
+
+**In a browser:** open `www/index.html` (or serve the folder). Use a phone-sized window.
+
+**Android build:**
+
+```sh
+cd android
+echo "sdk.dir=/path/to/Android/sdk" > local.properties
+./gradlew assembleRelease          # -> app/build/outputs/apk/release/app-release.apk
+```
+
+Signing: create `android/keystore.properties` (git-ignored) next to your `.jks`:
+
+```properties
+storeFile=awesome-solitaire.jks
+storePassword=...
+keyAlias=solitaire
+keyPassword=...
+```
+
+or set `SIGNING_STORE_FILE`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`. Without either, release builds use the debug key, and those can't install over a release-signed copy.
+
+## Regenerating high-res art
+
+```sh
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install spandrel pillow numpy
+# models: RealESRGAN_x4plus_anime_6B.pth (flat art) and RealESRGAN_x4plus.pth (photos) from xinntao/Real-ESRGAN releases
+python tools/upscale.py anime6b.pth 2.5  www/img/hd www/img/cards-*.png
+python tools/upscale.py x4plus.pth  2.25 www/img/hd www/img/bg-*.jpg www/img/menu-bg*.jpg
+```
+
+The star parallax layers are resized with plain Lanczos instead, because the AI erases faint stars. Then regenerate `www/hdlist.js`.

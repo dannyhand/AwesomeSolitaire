@@ -1,0 +1,49 @@
+plugins { id 'com.android.application' }
+
+// Signing: put storeFile/storePassword/keyAlias/keyPassword in android/keystore.properties (git-ignored),
+// or set the SIGNING_* environment variables (e.g. from GitHub Actions secrets). Without either, release
+// builds fall back to the debug key.
+def ks = new Properties()
+def ksFile = rootProject.file('keystore.properties')
+if (ksFile.exists()) ksFile.withInputStream { ks.load(it) }
+def sig = { k, env -> ks.getProperty(k) ?: System.getenv(env) }
+
+android {
+    namespace 'net.dannyhand.awesomesolitaire'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'net.dannyhand.awesomesolitaire'
+        minSdk 21
+        targetSdk 35
+        versionCode 3
+        versionName '1.2'
+    }
+    signingConfigs {
+        release {
+            def f = sig('storeFile', 'SIGNING_STORE_FILE')
+            if (f) {
+                storeFile rootProject.file(f)
+                storePassword sig('storePassword', 'SIGNING_STORE_PASSWORD')
+                keyAlias sig('keyAlias', 'SIGNING_KEY_ALIAS')
+                keyPassword sig('keyPassword', 'SIGNING_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release.storeFile ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // the game lives in /www at the repo root; it's copied into the APK's assets at build time
+    sourceSets { main { assets.srcDirs += "$buildDir/generated/webassets" } }
+}
+
+def copyWeb = tasks.register('copyWeb', Sync) {
+    from rootProject.file('../www')
+    into "$buildDir/generated/webassets/www"
+}
+preBuild.dependsOn copyWeb
+
+dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
