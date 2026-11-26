@@ -15,8 +15,9 @@ android {
         applicationId 'net.dannyhand.awesomesolitaire'
         minSdk 21
         targetSdk 35
-        versionCode 3
-        versionName '1.2'
+        // CI passes VERSION_CODE / VERSION_NAME from the release tag; local builds use these defaults
+        versionCode((System.getenv('VERSION_CODE') ?: '3') as int)
+        versionName System.getenv('VERSION_NAME') ?: '1.2'
     }
     signingConfigs {
         release {

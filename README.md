@@ -48,6 +48,16 @@ keyPassword=...
 
 or set `SIGNING_STORE_FILE`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`. Without either, release builds use the debug key, and those can't install over a release-signed copy.
 
+## Releases (GitHub Actions)
+
+Push a tag to build a signed APK and attach it to a GitHub Release:
+
+```sh
+git tag v1.3 && git push origin v1.3
+```
+
+`.github/workflows/release.yml` signs with these repo secrets: `KEYSTORE_BASE64` (the `.jks`, base64-encoded), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. The versionName comes from the tag, and the versionCode counts up automatically. You can also run the workflow manually from the Actions tab to get an APK artifact without making a release.
+
 ## Regenerating high-res art
 
 ```sh
