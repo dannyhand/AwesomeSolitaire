@@ -70,7 +70,7 @@ img { -webkit-user-drag: none; user-drag: none; }
 .copyright { width: calc(165 * var(--u)); }
 
 /* ===== GAME ===== */
-.game-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.game-bg { position: absolute; inset: 0; background-repeat: no-repeat; background-color: #000; }
 #game .stars { z-index: 0; }
 #board { z-index: 1; position: absolute; left: 50%; top: 0; width: calc(320 * var(--u)); height: 100%; transform: translateX(-50%); }
 .card, .slot { position: absolute; left: 0; top: 0; width: calc(44 * var(--u)); height: calc(64 * var(--u)); border-radius: calc(3 * var(--u)); will-change: transform; }

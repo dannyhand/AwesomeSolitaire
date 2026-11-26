@@ -36,6 +36,10 @@ function sizeUp() {
   H = innerHeight / U;
   app.style.setProperty('--u', U + 'px');
   app.style.setProperty('--mt', Math.max(0, (H - 360) / 2 - 10));
+  // game background: the original shows the 1024x960 texture at twice the screen width, anchored to the
+  // bottom-left (about 48 texels in). Taller screens scale it up just enough to still fill the height.
+  const bw = Math.max(2 * innerWidth, innerHeight * 1024 / 960 + 0.06 * innerWidth);
+  const gb = $('.game-bg'); gb.style.backgroundSize = `${bw}px auto`; gb.style.backgroundPosition = `${(-bw * 48 / 1024).toFixed(1)}px 100%`;
   const fx = $('#fx'); const dpr = devicePixelRatio || 1;
   fx.width = innerWidth * dpr; fx.height = innerHeight * dpr;
   render(true);
@@ -595,7 +599,10 @@ const Stars = (() => {
   let ang = Math.random() * Math.PI * 2, last = 0, raf = 0;
   const smooth = { x: 0, y: 0 }; let speedMult = 1;   // eased versions of tilt & speed
   const off = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
-  const LAYERS = [{ size: 320, speed: 7 }, { size: 480, speed: 13 }];   // far layer smaller & slower
+  // star textures are 1024x1024; like the original, one tile spans about two screens. The far layer is
+  // smaller and slower; nudge = how strongly it slides sideways when you tilt across the drift
+  const LAYERS = [{ size: 640, speed: 7, nudge: 0.6 }, { size: 800, speed: 13, nudge: 1 }];
+  const NUDGE = 0.30;                                        // full sideways tilt = 30% of the screen width
   addEventListener('deviceorientation', e => {
     if (e.gamma == null) return;
     // left/right is measured from level; front/back from however the phone is usually held (slowly adapting)
@@ -618,11 +625,16 @@ const Stars = (() => {
     const target = Math.pow(4, along);
     speedMult += (target - speedMult) * ease(0.7);           // ~0.7s glide between speeds
     const mult = speedMult;
+    // tilting across the drift slides the stars sideways (eased with the tilt), like they're rolling downhill
+    const across = smooth.x * -dy + smooth.y * dx;
+    const wrap = (v, m) => ((v % m) + m) % m;
     scr.querySelectorAll('.stars').forEach((el, i) => {
-      const L = LAYERS[i] || LAYERS[0], tw = L.size * U, th = tw * 1.5, o = off[i];
-      o.x = (o.x + dx * L.speed * mult * U * dt) % tw; o.y = (o.y + dy * L.speed * mult * U * dt) % th;
-      if (el._tw !== tw) { el._tw = tw; el.style.width = (innerWidth + tw * 2) + 'px'; el.style.height = (innerHeight + th * 2) + 'px'; el.style.backgroundSize = `${tw}px ${th}px`; }
-      el.style.transform = `translate3d(${(o.x - tw).toFixed(1)}px,${(o.y - th).toFixed(1)}px,0)`;
+      const L = LAYERS[i] || LAYERS[0], tw = L.size * U, th = tw, o = off[i];
+      o.x = wrap(o.x + dx * L.speed * mult * U * dt, tw); o.y = wrap(o.y + dy * L.speed * mult * U * dt, th);
+      const n = across * NUDGE * innerWidth * L.nudge;
+      const px = wrap(o.x - dy * n, tw), py = wrap(o.y + dx * n, th);
+      if (el._tw !== tw) { el._tw = tw; el.style.width = (innerWidth + tw) + 'px'; el.style.height = (innerHeight + th) + 'px'; el.style.backgroundSize = `${tw}px ${th}px`; }
+      el.style.transform = `translate3d(${(px - tw).toFixed(1)}px,${(py - th).toFixed(1)}px,0)`;
     });
   }
   return { start() { if (!raf) raf = requestAnimationFrame(frame); } };
