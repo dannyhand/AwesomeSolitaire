@@ -593,6 +593,7 @@ function wire() {
 const Stars = (() => {
   const tilt = { x: 0, y: 0 }, base = { g: null, b: null };
   let ang = Math.random() * Math.PI * 2, last = 0, raf = 0;
+  const smooth = { x: 0, y: 0 }; let speedMult = 1;   // eased versions of tilt & speed
   const off = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   const LAYERS = [{ size: 320, speed: 7 }, { size: 480, speed: 13 }];   // far layer smaller & slower
   addEventListener('deviceorientation', e => {
@@ -609,8 +610,14 @@ const Stars = (() => {
     const scr = $('#' + current); if (!scr || (current !== 'menu' && current !== 'game')) return;
     ang += dt * 0.05 * Math.sin(t / 23000);                 // direction wanders slowly around the screen
     const dx = Math.cos(ang), dy = Math.sin(ang);
-    const along = tilt.x * dx + tilt.y * dy;                 // tilting toward the motion speeds it up
-    const mult = Math.max(0.15, 1 + 2.2 * along);
+    // ease the raw sensor reading (removes jitter), then ease the speed toward its target
+    const ease = tau => 1 - Math.exp(-dt / tau);
+    smooth.x += (tilt.x - smooth.x) * ease(0.25); smooth.y += (tilt.y - smooth.y) * ease(0.25);
+    const along = smooth.x * dx + smooth.y * dy;             // tilting toward the motion speeds it up
+    // continuous curve: full tilt against = 1/4 speed, level = 1x, full tilt with = 4x; never fully stops
+    const target = Math.pow(4, along);
+    speedMult += (target - speedMult) * ease(0.7);           // ~0.7s glide between speeds
+    const mult = speedMult;
     scr.querySelectorAll('.stars').forEach((el, i) => {
       const L = LAYERS[i] || LAYERS[0], tw = L.size * U, th = tw * 1.5, o = off[i];
       o.x = (o.x + dx * L.speed * mult * U * dt) % tw; o.y = (o.y + dy * L.speed * mult * U * dt) % th;
