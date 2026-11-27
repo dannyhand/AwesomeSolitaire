@@ -127,3 +127,7 @@ img { -webkit-user-drag: none; user-drag: none; }
 #settings.panel::after { z-index: 2; }
 /* Mundane is a plain leather table: no stars in the game */
 #app.flavor-mundane #game .stars { display: none; }
+/* while x2 is active the badge sits in a soft, colour-shifting glow */
+#x2:not(.hidden) { animation: x2pop .45s ease-out, x2glow 1.6s ease-in-out infinite; }
+@keyframes x2glow { 0%,100% { filter: drop-shadow(0 0 calc(5 * var(--u)) rgba(255,233,80,.9)); }
+  33% { filter: drop-shadow(0 0 calc(6 * var(--u)) rgba(120,235,255,.9)); } 66% { filter: drop-shadow(0 0 calc(6 * var(--u)) rgba(255,120,220,.9)); } }

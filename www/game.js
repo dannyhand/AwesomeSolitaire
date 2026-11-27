@@ -118,7 +118,7 @@ function deal() {
   stopFx();
   const deck = newDeck();
   S = { stock: [], waste: [], found: [[], [], [], []], tab: [[], [], [], [], [], [], []], up: Array(52).fill(false),
-        fan: 0, moves: 0, time: 0, score: 0, run: 0, runsHit: 0, mult: 1, x2Runs: 0, seed: Math.floor(Math.random() * 1e9), mode: settings.mode, started: false, won: false };
+        fan: 0, moves: 0, time: 0, score: 0, run: 0, runsHit: 0, mult: 1, x2Runs: 0, earned: {}, seed: Math.floor(Math.random() * 1e9), mode: settings.mode, started: false, won: false };
   for (let i = 0; i < 7; i++) for (let j = i; j < 7; j++) S.tab[j].push(deck.pop());
   for (let i = 0; i < 7; i++) S.up[S.tab[i][S.tab[i].length - 1]] = true;
   S.stock = deck;
@@ -147,7 +147,8 @@ function fmtTime(t) { return Math.floor(t / 60) + ':' + String(t % 60).padStart(
 // ---------- score, streaks & callouts ----------
 // Rules reconstructed from a screen recording of the original (exact formulas weren't visible):
 //   card from the waste onto the board 10,000 · onto a foundation 15,000 · board to board 2,000
-//   board to foundation 15,000 · each card uncovered +5,000 · foundation back to board -15,000
+//   board to foundation 15,000 · each card uncovered +5,000 · taking a card back off a foundation: 0
+//   (move and foundation points are paid once per card, so moving cards back and forth earns nothing)
 //   3rd+ consecutive play from the waste without drawing: +5,000 x (n+2) bonus  -> "n in a row!"
 //   moving 3+ cards at once +12,000 -> "Solid" · a foundation play that uncovers a card +40,000 -> "Cunning!"
 //   every second 3-in-a-row run turns on x2 ("Hot Streak!") for the rest of that run and the next one
@@ -167,18 +168,22 @@ function scoreMove(info, reveals) {
     return;
   }
   let pts = 0, hot = false; const calls = [];
-  if (k === 'fromfound') pts -= 15000;
+  // each card can only earn move / foundation points once, so shuffling a card back and forth (or on and
+  // off a foundation) never builds score
+  S.earned = S.earned || {};
+  const once = key => (S.earned[key] ? false : (S.earned[key] = true));
   if (k === 'waste') {
     S.run++;
-    pts += info.toFound ? 15000 : 10000;
+    pts += 10000;
+    if (info.toFound && once('f' + info.card)) pts += 5000;
     if (S.run >= 3) {
       pts += 5000 * (S.run + 2);
       calls.push(`${S.run} in a row!`);
       if (S.run === 3 && ++S.runsHit % 2 === 0 && S.mult === 1) { hot = true; calls.push('Hot Streak!'); }
     }
   }
-  if (k === 'tabtab') { pts += 2000; if (info.count >= 3) { pts += 12000; calls.push('Solid'); } }
-  if (k === 'tofound') { pts += 15000; if (reveals) { pts += 40000; calls.push('Cunning!'); } }
+  if (k === 'tabtab' && once('t' + info.card)) { pts += 2000; if (info.count >= 3) { pts += 12000; calls.push('Solid'); } }
+  if (k === 'tofound') { if (once('f' + info.card)) pts += 15000; if (reveals) { pts += 40000; calls.push('Cunning!'); } }
   pts += reveals * 5000;
   addPoints(pts);
   // x2 starts with the play after the one that set off the Hot Streak (227k -> 262k in the recording)
@@ -227,42 +232,88 @@ function tintedGlow(rgb) {
   x.drawImage(glowImg, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = `rgb(${key})`; x.fillRect(0, 0, 64, 64);
   return (tinted[key] = c);
 }
-// spawn sparkles around a point (screen CSS px). opts: n, sx/sy spread, speed, dir (radians, spread `fan`),
-// life, size, colors, delay
-function spawnSparks(cx, cy, o) {
+// ---- sparkle particles (drawn on #sparks). Each particle: x/y/vx/vy in device px, life/max seconds,
+// optional path(t) it follows (with a small orbit) until `release`, then flies free.
+function ensureSparkLoop() {
+  if (sparkRAF) return;
   const cv = $('#sparks'), dpr = devicePixelRatio || 1;
-  if (!sparks.length) { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
-  for (let i = 0; i < o.n; i++) {
-    const a = o.dir + (Math.random() - .5) * o.fan, sp = (o.speed[0] + Math.random() * (o.speed[1] - o.speed[0])) * U * dpr;
-    sparks.push({ x: (cx + (Math.random() - .5) * o.sx) * dpr, y: (cy + (Math.random() - .5) * o.sy) * dpr,
-      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: -(o.delay || 0) * Math.random(), max: o.life[0] + Math.random() * (o.life[1] - o.life[0]),
-      size: (o.size[0] + Math.random() * (o.size[1] - o.size[0])) * U * dpr, col: o.colors[i % o.colors.length], tw: Math.random() * 6, rise: o.rise || 0, normal: !!o.normal, halo: o.halo || .6 });
-  }
-  if (!sparkRAF) { let last = performance.now(); const step = t => {
+  let last = performance.now();
+  const step = t => {
     const dt = Math.min(.05, (t - last) / 1000); last = t;
-    const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, cv.width, cv.height); ctx.globalCompositeOperation = 'lighter';
+    const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, cv.width, cv.height);
     for (let i = sparks.length - 1; i >= 0; i--) {
       const p = sparks[i]; p.life += dt;
       if (p.life > p.max || current !== 'game') { sparks.splice(i, 1); continue; }
       if (p.life < 0) continue;                                  // not born yet
-      p.vx *= Math.pow(.55, dt); p.vy *= Math.pow(.55, dt); p.vy -= (4 + p.rise) * U * dpr * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-      const fade = Math.min(1, p.life * (p.normal ? 5 : 1.6)) * (1 - p.life / p.max), tw = .75 + .25 * Math.sin(p.life * 9 + p.tw);
+      if (p.path && p.life < p.release) {
+        const c = p.path(p.life); p.ang += p.spin * dt;
+        p.x = (c.x + Math.cos(p.ang) * p.r) * dpr; p.y = (c.y + Math.sin(p.ang) * p.r * .7) * dpr;
+      } else {
+        if (p.path) { p.path = null; const a = Math.random() * Math.PI * 2, sp = p.burst * U * dpr; p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp - 6 * U * dpr; }
+        const k = Math.pow(p.drag, dt); p.vx *= k; p.vy *= k; p.vy -= (4 + p.rise) * U * dpr * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      }
+      const fade = Math.min(1, p.life * (p.normal ? 5 : 1.6)) * Math.min(1, (p.max - p.life) / Math.min(2.5, p.max * .5)),
+            tw = .75 + .25 * Math.sin(p.life * 9 + p.tw);
       const g = p.size * 2.4 * tw;
       // additive light vanishes on the cream card faces, so card glints use normal blending
       ctx.globalCompositeOperation = p.normal ? 'source-over' : 'lighter';
       ctx.globalAlpha = fade * p.halo; ctx.drawImage(tintedGlow(p.col), p.x - g / 2, p.y - g / 2, g, g);
       ctx.globalAlpha = fade; const c = p.size * tw; ctx.drawImage(sparkImg, p.x - c / 2, p.y - c / 2, c, c);
-      if (p.normal) { ctx.globalAlpha = fade * .9; ctx.drawImage(sparkImg, p.x - c / 2, p.y - c / 2, c, c); }
+      if (p.normal || p.hot) { ctx.globalAlpha = fade * .9; ctx.drawImage(sparkImg, p.x - c / 2, p.y - c / 2, c, c); }
     }
     if (sparks.length) sparkRAF = requestAnimationFrame(step); else { sparkRAF = 0; ctx.clearRect(0, 0, cv.width, cv.height); }
-  }; sparkRAF = requestAnimationFrame(step); }
+  };
+  sparkRAF = requestAnimationFrame(step);
 }
-// Hot Streak: big burst from the score, drifting up and right
+function sizeSparks() {
+  const cv = $('#sparks'), dpr = devicePixelRatio || 1;
+  if (!sparks.length || cv.width !== Math.round(innerWidth * dpr)) { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
+}
+// spawn sparkles around a point (screen CSS px). opts: n, sx/sy spread, speed, dir (radians, spread `fan`),
+// life, size, colors, delay
+function spawnSparks(cx, cy, o) {
+  sizeSparks(); const dpr = devicePixelRatio || 1;
+  for (let i = 0; i < o.n; i++) {
+    const a = o.dir + (Math.random() - .5) * o.fan, sp = (o.speed[0] + Math.random() * (o.speed[1] - o.speed[0])) * U * dpr;
+    sparks.push({ x: (cx + (Math.random() - .5) * o.sx) * dpr, y: (cy + (Math.random() - .5) * o.sy) * dpr,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: -(o.delay || 0) * Math.random(), max: o.life[0] + Math.random() * (o.life[1] - o.life[0]),
+      size: (o.size[0] + Math.random() * (o.size[1] - o.size[0])) * U * dpr, col: o.colors[i % o.colors.length], tw: Math.random() * 6,
+      rise: o.rise || 0, normal: !!o.normal, halo: o.halo || .6, drag: o.drag || .55, hot: !!o.hot });
+  }
+  ensureSparkLoop();
+}
+const badgePos = () => { const left = (innerWidth - 320 * U) / 2; return { x: left + 16 * U, y: innerHeight - 24 * U }; };
+// Hot Streak, as in the original: a dense, blazing cluster forms at the x2 badge and sweeps up and right
+// along the rainbow for ~3s, then bursts into a wide field of twinkling sparkles that lingers ~8s
 function sparkleBurst() {
-  const left = (innerWidth - 320 * U) / 2;
-  spawnSparks(left + 30 * U, innerHeight - 24 * U, { n: 46, sx: 44 * U, sy: 26 * U, speed: [25, 95], dir: -Math.PI / 4, fan: 1.5,
-    life: [3, 6], size: [5, 16], colors: SPARK_COLORS });
+  sizeSparks(); const dpr = devicePixelRatio || 1;
+  const B = badgePos(), E = { x: B.x + 135 * U, y: B.y - 150 * U }, T = 2.9;
+  const path = t => { const k = 1 - Math.pow(1 - Math.min(1, t / T), 2.2);
+    return { x: B.x + (E.x - B.x) * k, y: B.y + (E.y - B.y) * k - Math.sin(k * Math.PI) * 18 * U }; };
+  const COLS = [[255, 255, 255], [255, 255, 255], [255, 120, 220], [120, 235, 255], [255, 255, 255], [255, 170, 240]];
+  for (let i = 0; i < 52; i++) {
+    const r = (.15 + Math.abs((Math.random() + Math.random() + Math.random() - 1.5) / 1.5)) * 30 * U;   // dense core
+    sparks.push({ path, release: T + Math.random() * .5, r, ang: Math.random() * Math.PI * 2, spin: (Math.random() - .5) * 3,
+      burst: 6 + Math.random() * 30, x: B.x * dpr, y: B.y * dpr, vx: 0, vy: 0, life: -Math.random() * .25, max: T + 5.5 + Math.random() * 3.5,
+      size: (5 + Math.random() * 11) * U * dpr, col: COLS[i % COLS.length], tw: Math.random() * 6, rise: 1, halo: .32, drag: .8, hot: i % 7 === 0 });
+  }
+  // the wider field the cluster scatters into
+  for (let i = 0; i < 40; i++) {
+    const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * 95 * U;
+    sparks.push({ x: (E.x + Math.cos(a) * d * 1.2) * dpr, y: (E.y + 40 * U + Math.sin(a) * d * .8) * dpr, vx: (Math.random() - .5) * 8 * U * dpr,
+      vy: -(2 + Math.random() * 8) * U * dpr, life: -(T - .2 + Math.random() * .8), max: 6 + Math.random() * 3, size: (3 + Math.random() * 7) * U * dpr,
+      col: COLS[i % COLS.length], tw: Math.random() * 6, rise: 0, halo: .35, drag: .9 });
+  }
+  ensureSparkLoop();
 }
+// while x2 is active the badge keeps glittering (rainbow sparkles drifting up and right)
+setInterval(() => {
+  if (!S || (S.mult || 1) < 2 || current !== 'game' || document.hidden) return;
+  const B = badgePos();
+  spawnSparks(B.x + 6 * U, B.y - 4 * U, { n: 2, sx: 26 * U, sy: 18 * U, speed: [8, 28], dir: -Math.PI / 3, fan: 1.6, life: [1.2, 2.2],
+    size: [4, 9], colors: [[255, 233, 80], [120, 235, 255], [255, 120, 220], [255, 255, 255]], rise: 3, halo: .7 });
+}, 260);
+
 // a card that's just been turned face-up gets a little glint: sparkles twinkle over its face, then float up and out
 function flipGlint(c) {
   const p = positions[c]; if (!p) return;
@@ -321,7 +372,7 @@ function doMove(src, dst) {
     if (dst.pile === 'found') S.found[dst.i].push(...cards);
     else S.tab[dst.i].push(...cards);
   }, { kind: src.pile === 'waste' ? 'waste' : src.pile === 'found' ? 'fromfound' : dst.pile === 'found' ? 'tofound' : 'tabtab',
-       toFound: dst.pile === 'found', count: src.pile === 'tab' ? S.tab[src.i].length - src.j : 1 });
+       toFound: dst.pile === 'found', count: src.pile === 'tab' ? S.tab[src.i].length - src.j : 1, card: cardsAt(src)[0] });
 }
 
 function tapStock() {
@@ -403,8 +454,12 @@ function runAutoFinish() {
     if (st[0] === 'draw') {
       if (S.stock.length) { const n = Math.min(S.mode, S.stock.length); for (let k = 0; k < n; k++) { const c = S.stock.pop(); S.up[c] = true; S.waste.push(c); } S.fan = n; }
       else { while (S.waste.length) { const c = S.waste.pop(); S.up[c] = false; S.stock.push(c); } S.fan = 0; }
-    } else if (st[0] === 'tab') { S.found[st[2]].push(S.tab[st[1]].pop()); addPoints(15000); }
-    else { S.found[st[2]].push(S.waste.pop()); S.fan = Math.max(S.waste.length ? 1 : 0, S.fan - 1); addPoints(15000); }
+    } else {
+      const c = st[0] === 'tab' ? S.tab[st[1]].pop() : S.waste.pop();
+      if (st[0] !== 'tab') S.fan = Math.max(S.waste.length ? 1 : 0, S.fan - 1);
+      S.found[st[2]].push(c);
+      S.earned = S.earned || {}; if (!S.earned['f' + c]) { S.earned['f' + c] = true; addPoints(15000); }
+    }
     S.moves++; updateHud(); render();
     setTimeout(tick, st[0] === 'draw' ? 60 : 85);
   };
