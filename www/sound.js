@@ -32,21 +32,46 @@
     }
   }
 
+  // RBJ biquad filters (much cleaner than one-pole for papery band-limited noise)
+  function biquad(type, f, q) {
+    const w = 2 * Math.PI * f / SR, c = Math.cos(w), al = Math.sin(w) / (2 * q);
+    let b0, b1, b2; const a0 = 1 + al, a1 = -2 * c, a2 = 1 - al;
+    if (type === 'bp') { b0 = al; b1 = 0; b2 = -al; }
+    else if (type === 'hp') { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; }
+    else { b0 = (1 - c) / 2; b1 = 1 - c; b2 = (1 - c) / 2; }
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    return x => { const y = (b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; };
+  }
+  // a flurry of tiny clicks: the card's edge snapping off a thumb / the paper fibres flexing
+  function clicks(d, start, count, span, amp, seed) {
+    const r = noise(seed), h = biquad('hp', 3500, .7);
+    for (let k = 0; k < count; k++) {
+      const t0 = start + span * (k / count) + (r() + 1) * .0008, a = amp * (.45 + (r() + 1) * .28), i0 = Math.floor(t0 * SR);
+      for (let i = 0; i < SR * .004 && i0 + i < d.length; i++) d[i0 + i] += h(r()) * a * Math.exp(-i / (SR * .00045));
+    }
+  }
+  // shaped band-passed noise: puffs of air, the swish of a card, a dry tap on the table
+  function swish(d, start, dur, f, q, amp, rise, seed) {
+    const r = noise(seed), bp = biquad('bp', f, q), i0 = Math.floor(start * SR), n = Math.floor(dur * SR);
+    for (let i = 0; i < n && i0 + i < d.length; i++) {
+      const t = i / SR, e = t < rise ? Math.sin(Math.PI / 2 * t / rise) ** 2 : Math.exp(-(t - rise) / ((dur - rise) / 3));
+      d[i0 + i] += bp(r()) * amp * e;
+    }
+  }
+  function tap(d, start, f, decay, amp, seed) {
+    const r = noise(seed), bp = biquad('bp', f, .9), l = biquad('lp', 5000, .7), i0 = Math.floor(start * SR);
+    for (let i = 0; i < SR * decay * 6 && i0 + i < d.length; i++) d[i0 + i] += l(bp(r())) * amp * Math.exp(-i / (SR * decay));
+  }
+
   const SOUNDS = {
-    // card turning over: a crisp papery "fwip"
-    flip: () => make(.11, (d, n) => { const r = noise(7), h = hp(1400), l = lp(7000);
-      for (let i = 0; i < n; i++) { const t = i / SR; d[i] = l(h(r())) * env(t, .004, .022) * .9 + Math.sin(2 * Math.PI * 3100 * t) * env(t, .001, .006) * .15; } }),
-    // card landing: soft snap with a little body
-    place: () => make(.1, (d, n) => { const r = noise(3), l = lp(2600);
-      for (let i = 0; i < n; i++) { const t = i / SR, f = 165 - 60 * Math.min(1, t / .04);
-        d[i] = l(r()) * env(t, .001, .014) * .8 + Math.sin(2 * Math.PI * f * t) * env(t, .002, .03) * .55; } }),
-    // card sliding across the table
-    slide: () => make(.17, (d, n) => { const r = noise(11);
-      let y = 0; for (let i = 0; i < n; i++) { const t = i / SR, f = 900 + 2600 * (t / .17), a = Math.exp(-2 * Math.PI * f / SR);
-        y = (1 - a) * r() + a * y; d[i] = y * env(t, .045, .05) * .9; } }),
-    // drawing from the deck: a lighter, higher flick
-    draw: () => make(.08, (d, n) => { const r = noise(19), h = hp(2400);
-      for (let i = 0; i < n; i++) { const t = i / SR; d[i] = h(r()) * env(t, .002, .016) * .8; } }),
+    // card turned over: a short swish of air, the edge flicking off the thumb, a light papery landing
+    flip: () => make(.1, d => { swish(d, 0, .06, 2600, .8, .55, .02, 7); clicks(d, .016, 6, .007, .9, 5); tap(d, .052, 1700, .0035, .5, 9); }),
+    // card set down on the table: a dry, quick tap with a smaller settle right after (no drum body)
+    place: () => make(.06, d => { tap(d, 0, 1300, .0028, 1, 3); tap(d, .0007, 3200, .0016, .45, 4); tap(d, .009, 1500, .0022, .28, 6); swish(d, 0, .03, 900, .7, .12, .002, 8); }),
+    // card sliding across the felt: a soft, textured hiss that ends in a light tap
+    slide: () => make(.18, d => { swish(d, 0, .15, 3000, 1.3, .5, .045, 11); swish(d, 0, .15, 5500, 2, .2, .05, 12); tap(d, .14, 1500, .0025, .45, 13); }),
+    // drawing from the deck: a thumb flick and a quick swish
+    draw: () => make(.07, d => { clicks(d, 0, 5, .005, .85, 19); swish(d, .002, .045, 3400, 1, .4, .012, 20); }),
     // a move that isn't allowed: a soft double bump
     invalid: () => make(.22, (d, n) => { for (let i = 0; i < n; i++) { const t = i / SR, t2 = t - .1;
       d[i] = Math.sin(2 * Math.PI * (210 - 70 * t) * t) * env(t, .003, .03) * .6 + (t2 > 0 ? Math.sin(2 * Math.PI * 170 * t2) * env(t2, .003, .035) * .5 : 0); } }),
@@ -98,7 +123,7 @@
     g.gain.value = opts.gain == null ? 1 : opts.gain;
     src.connect(g); g.connect(master); src.start(now + (opts.delay || 0));
   }
-  const Sfx = window.Sfx = { enabled: true, play, init };
+  const Sfx = window.Sfx = { enabled: true, play, init, _buffers: buffers };
 
   // ---------- haptics ----------
   // patterns: [on, off, on, ...] in ms, with a strength 1-255 per pulse
