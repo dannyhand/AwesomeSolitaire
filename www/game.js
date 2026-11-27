@@ -76,9 +76,11 @@ function activate(id) {
   if (id === 'settings') renderSettings();
 }
 // turn: the original's 3D card-turn between the menu and the game (old screen turns edge-on, new one turns in)
+let queuedShow = null;
 function show(id, turn, then) {
+  if (turning) { queuedShow = [id, turn, then]; return; }      // finish the current turn first; latest request wins
   const from = $('#' + current);
-  if (!turn || !from || current === id || turning) { activate(id); then && then(); return; }
+  if (!turn || !from || current === id) { activate(id); then && then(); return; }
   turning = true;
   const P = 'perspective(1100px) ';
   from.animate([{ transform: P + 'rotateY(0deg)' }, { transform: P + 'rotateY(88deg)', filter: 'brightness(.35)' }],
@@ -86,7 +88,10 @@ function show(id, turn, then) {
     activate(id); e.target.cancel();
     const to = $('#' + id);
     to.animate([{ transform: P + 'rotateY(-88deg)', filter: 'brightness(.35)' }, { transform: P + 'rotateY(0deg)', filter: 'brightness(1)' }],
-               { duration: 320, easing: 'ease-out' }).onfinish = () => { turning = false; then && then(); };
+               { duration: 320, easing: 'ease-out' }).onfinish = () => {
+      turning = false; then && then();
+      if (queuedShow) { const q = queuedShow; queuedShow = null; show(...q); }
+    };
   };
 }
 
@@ -180,6 +185,8 @@ async function newGame(kind) {
     else if (settings.winnable) deck = await takeWinnable(mode);
   } finally { clearTimeout(slow); dealPending = false; }
   deal(deck, daily, mode);
+  // the mode was switched again while we were shuffling: deal once more in the mode that's now chosen
+  if (kind === 'new' && !S.started && S.mode !== settings.mode) newGame('new');
 }
 
 function deal(deckIn, daily, mode) {
@@ -556,7 +563,7 @@ function win() {
   $('#btn-autofinish').classList.add('hidden');
   setTimeout(() => cascade(() => {
     dialog('Awesome!', `${money(S.score)}\nWon in ${fmtTime(S.time)} with ${S.moves} moves.\nWins: ${st.won} of ${st.played} · streak ${st.streak}`,
-      [{ img: 'newgame', wide: true, tap: () => { closeDialog(); deal(); } },
+      [{ img: 'newgame', wide: true, tap: () => { closeDialog(); newGame('new'); } },
        { img: 'ok-button', ok: true, tap: () => { closeDialog(); } }]);
   }), 300);
 }
@@ -624,7 +631,7 @@ function layoutGeo() {
   const lefty = settings.lefty, bottom = H - 46;
   if (LAND) {
     // foundations in a 2x2 block on one side, deck with the waste fanned downward on the other
-    const topY = 8, side = 3 + 92 + 12, R = BW_LAND - 3 - 92;
+    const topY = 8, side = lefty ? 3 + CW + 12 : 3 + 92 + 12, R = BW_LAND - 3 - 92;
     const fx = lefty ? R : 3, sx = lefty ? 3 : BW_LAND - 3 - CW;
     return { BW: BW_LAND, topY, tabY: topY, bottom, tabX: i => side + i * 45,
       foundP: [0, 1, 2, 3].map(f => ({ x: fx + (f % 2) * 48, y: topY + Math.floor(f / 2) * (CH + 8) })),
@@ -818,10 +825,13 @@ let hinting = false;
 async function showHint() {
   if (!S || S.won || finishing || dealing() || hinting || drag) return;
   hinting = true;
+  const layoutKey = () => JSON.stringify([S.tab, S.waste, S.stock, S.found, S.up]);   // cards only (the clock ticks)
+  const asked = layoutKey();
   const g = { tab: S.tab.map(t => t.slice()), down: S.tab.map(t => t.filter(c => !S.up[c]).length), stock: S.stock.slice(),
               waste: S.waste.slice(), found: S.found.map(f => f.length), mode: S.mode };
   const path = await Solver.run('hint', [g, HINT_BUDGET]);
   hinting = false;
+  if (layoutKey() !== asked || current !== 'game') return;          // the player moved (or left) while we were thinking
   const h = (path && path.length && hintFromOp(path[0], g)) || heuristicHint();
   if (!h) { callout('No moves left'); buzz('invalid'); return; }
   flashHint(h);
@@ -955,7 +965,7 @@ function restoreBackup(d) {
 // ---------- wiring ----------
 function wire() {
   wireImgBtn($('#mi-play'), () => {
-    const fresh = !S || S.won;
+    const fresh = !S || S.won || (!S.started && S.mode !== settings.mode);
     show('game', true, () => { if (fresh) newGame('new'); checkAutoFinish(); });
   });
   wireImgBtn($('#mi-settings'), () => show('settings', true));
@@ -1000,6 +1010,7 @@ function wire() {
   wireImgBtn($('#btn-autofinish'), runAutoFinish);
   addEventListener('resize', () => { $$('.stars').forEach(el => el._tw = 0); sizeUp(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && S) save(); });
+  addEventListener('pagehide', () => { if (S) save(); });
 }
 
 // ---------- parallax star layers (drift, sped up / slowed by tilting) ----------
@@ -1084,4 +1095,8 @@ Stars.start();
 show('splash');
 setTimeout(() => show('menu', true), 1300);
 if (settings.winnable) prefetchWinnable(settings.mode);
+// test hook for the automated test suite; only present when the page is opened with #test
+if (location.hash === '#test') window.__T = { get S() { return S; }, get positions() { return positions; }, get undoLen() { return undoStack.length; },
+  get finishing() { return finishing; }, get current() { return current; }, get U() { return U; }, get stats() { return stats; }, get turning() { return turning; },
+  settings, autoTarget, cardsAt, legal, doMove, tapStock, undo, newGame, deal, dealing, layoutGeo, solvePlan, heuristicHint, show };
 })();

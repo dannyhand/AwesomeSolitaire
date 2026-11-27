@@ -60,6 +60,18 @@ git tag v1.3 && git push origin v1.3
 
 `.github/workflows/release.yml` signs with these repo secrets: `KEYSTORE_BASE64` (the `.jks`, base64-encoded), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. The versionName comes from the tag, and the versionCode counts up automatically. You can also run the workflow manually from the Actions tab to get an APK artifact without making a release.
 
+## Tests
+
+Needs Python with Playwright and Chrome (`pip install playwright`).
+
+```sh
+python tests/flows.py                          # 35 scripted checks: screens, dialogs, deals, hints, auto-finish, wins, stats, saves, rotation
+python tests/fuzz.py 500 1 portrait 1 0        # random taps/drags/draws/undos/reloads vs an independent rules model
+python tests/fuzz.py 500 2 landscape 3 1       # args: actions seed portrait|landscape draw(1|3) deck-on-left(0|1)
+```
+
+The game exposes a test hook (`window.__T`) only when opened with `#test` in the URL.
+
 ## Regenerating high-res art
 
 ```sh
