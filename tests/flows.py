@@ -268,6 +268,22 @@ async def t_backup_bad_file(b):
         check('restoring a bad file is refused with a message', "isn't" in n1 and "isn't" in n2 and not await a.pg.is_visible('#dialog'), (n1, n2))
 
 
+async def t_reset_stats(b):
+    async with App(b, stats={1: {'played': 9, 'won': 4, 'streak': 2, 'bestStreak': 3, 'bestTime': 200, 'bestMoves': 90, 'bestScore': 300000}, 3: {'played': 5, 'won': 1, 'streak': 0, 'bestStreak': 1, 'bestTime': 400, 'bestMoves': 120, 'bestScore': 1}, 'daily': {'2026-11-26-d1': 250000}}) as a:
+        await a.pg.click('#mi-stats'); await a.pg.wait_for_timeout(800)
+        squashed = []
+        for scr in ['settings', 'stats', 'help', 'info']:
+            await a.ev(f"__T.show('{scr}')"); await a.pg.wait_for_timeout(150)
+            squashed += await a.ev(f"[...document.querySelectorAll('#{scr} .stage button, #{scr} .stage .title, #{scr} .stage .label')].filter(e=>e.getBoundingClientRect().height < 10).map(e=>e.id||e.className)")
+        check('no buttons or titles squashed on any panel', not squashed, squashed)
+        await a.ev("__T.show('stats')"); await a.pg.wait_for_timeout(150)
+        await a.pg.locator('#reset-stats').scroll_into_view_if_needed(); await a.pg.click('#reset-stats'); await a.pg.wait_for_timeout(300)
+        await a.pg.click('#dlg-btns button >> nth=0'); await a.pg.wait_for_timeout(300)
+        st = await a.ev("JSON.parse(localStorage.getItem('aws.stats'))")
+        check('Reset zeroes every stat, daily results included', st['1']['played'] == 0 and st['3']['won'] == 0 and st['1']['bestScore'] == 0 and st['daily'] == {}, st)
+        check('there is no separate Clear button', await a.ev("!document.querySelector('#clear-stats')"))
+
+
 async def t_new_game_dialog_counts_loss(b):
     async with App(b) as a:
         await a.play(); await a.ev("__T.tapStock()")
@@ -284,7 +300,7 @@ async def main():
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
         tests = [t_autofinish_and_win, t_win_newgame_respects_winnable, t_screen_turn_race, t_mode_double_switch, t_stale_hint, t_hints_are_legal,
                  t_restart_and_daily, t_back_button, t_scoring_no_farming, t_settings_persist, t_mode_switch_started_game, t_old_save, t_timer,
-                 t_rotation, t_backup_bad_file, t_new_game_dialog_counts_loss]
+                 t_rotation, t_backup_bad_file, t_reset_stats, t_new_game_dialog_counts_loss]
         for t in tests: await run(t.__name__, t, b)
         await b.close()
     w = max(len(n) for n, _, _ in results)

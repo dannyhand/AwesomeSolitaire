@@ -988,12 +988,9 @@ function wire() {
   $('#opt-winnable').addEventListener('change', e => { settings.winnable = e.target.checked; saveSettings(); if (e.target.checked) prefetchWinnable(settings.mode); });
   $('#btn-hint').addEventListener('click', showHint);
   wireImgBtn($('#backup-stats'), exportBackup);
-  wireImgBtn($('#clear-stats'), () => dialog('Clear stats?', 'This sets every statistic back to zero, including daily deal results. Your settings and the game in progress are kept.', [
-    { text: 'Clear', tap: () => { stats = { 1: blankStats(), 3: blankStats(), daily: {} }; LS.set('stats', stats); closeDialog(); renderStats(); backupNote('Stats cleared.'); } },
-    { img: 'cancel', wide: true, tap: closeDialog }]));
   wireImgBtn($('#restore-stats'), importBackup);
-  wireImgBtn($('#reset-stats'), () => dialog('Reset stats?', 'This clears your Draw 1 and Draw 3 statistics.', [
-    { img: 'reset-button', wide: true, tap: () => { stats = { 1: blankStats(), 3: blankStats(), daily: {} }; LS.set('stats', stats); closeDialog(); renderStats(); } },
+  wireImgBtn($('#reset-stats'), () => dialog('Reset stats?', 'This sets every statistic back to zero, including daily deal results. Your settings and the game in progress are kept.', [
+    { img: 'reset-button', wide: true, tap: () => { stats = { 1: blankStats(), 3: blankStats(), daily: {} }; LS.set('stats', stats); closeDialog(); renderStats(); backupNote('Stats reset.'); } },
     { img: 'cancel', wide: true, tap: closeDialog }]));
   $('#btn-menu').addEventListener('click', () => { if (dealing()) return; stopFx(); show('menu', true); });
   $('#btn-undo').addEventListener('click', () => { if (!finishing && !dealing()) undo(); });
