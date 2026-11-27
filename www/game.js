@@ -58,18 +58,34 @@ function wireImgBtn(el, onTap) {
 
 // ---------- screens ----------
 let current = 'menu';
-function show(id) {
+let turning = false;
+function activate(id) {
   $$('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   current = id;
-  if (id === 'game') render(true);
+  if (id === 'game' && !dealing()) render(true);
   if (id === 'stats') renderStats();
   if (id === 'settings') renderSettings();
+}
+// turn: the original's 3D card-turn between the menu and the game (old screen turns edge-on, new one turns in)
+function show(id, turn, then) {
+  const from = $('#' + current);
+  if (!turn || !from || current === id || turning) { activate(id); then && then(); return; }
+  turning = true;
+  const P = 'perspective(1100px) ';
+  from.animate([{ transform: P + 'rotateY(0deg)' }, { transform: P + 'rotateY(88deg)', filter: 'brightness(.35)' }],
+               { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = e => {
+    activate(id); e.target.cancel();
+    const to = $('#' + id);
+    to.animate([{ transform: P + 'rotateY(-88deg)', filter: 'brightness(.35)' }, { transform: P + 'rotateY(0deg)', filter: 'brightness(1)' }],
+               { duration: 320, easing: 'ease-out' }).onfinish = () => { turning = false; then && then(); };
+  };
 }
 
 // ---------- theme ----------
 function applyTheme() {
   const f = settings.flavor;
   const sheet = `url(${IMG(`cards-${f}.png`)})`;
+  app.style.setProperty('--sheet', sheet);
   app.classList.toggle('hd', !!settings.hires);
   $$('.face, .slot').forEach(el => el.style.backgroundImage = el.classList.contains('empty-col') ? 'none' : sheet);
   $('.game-bg').style.backgroundImage = `url(${IMG(`bg-${f}.jpg`)})`;
@@ -101,12 +117,12 @@ function deal() {
   stopFx();
   const deck = newDeck();
   S = { stock: [], waste: [], found: [[], [], [], []], tab: [[], [], [], [], [], [], []], up: Array(52).fill(false),
-        fan: 0, moves: 0, time: 0, score: 0, mode: settings.mode, started: false, won: false };
+        fan: 0, moves: 0, time: 0, score: 0, run: 0, runsHit: 0, mult: 1, x2Runs: 0, mode: settings.mode, started: false, won: false };
   for (let i = 0; i < 7; i++) for (let j = i; j < 7; j++) S.tab[j].push(deck.pop());
   for (let i = 0; i < 7; i++) S.up[S.tab[i][S.tab[i].length - 1]] = true;
   S.stock = deck;
   undoStack = [];
-  streakN = 0; setMult(1); shownScore = 0;
+  setMult(1); shownScore = 0; calloutQ.length = 0;
   save(); render(false, true); updateHud(true);
 }
 
@@ -123,31 +139,53 @@ function markStarted() {
 function startTimer() {
   clearInterval(timerId);
   timerId = setInterval(() => {
-    if (mult > 1 && Date.now() - lastScoreAt > STREAK_GAP) { streakN = 0; setMult(1); }
     if (current === 'game' && S && S.started && !S.won && !document.hidden) { S.time++; if (S.time % 5 === 0) save(); }
   }, 1000);
 }
 function fmtTime(t) { return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
-// ---------- score, x2 multiplier & Hot Streak ----------
-const STREAK_GAP = 4000, STREAK_NEEDED = 4;   // 4 quick scoring moves in a row -> x2
-let lastScoreAt = 0, streakN = 0, mult = 1, shownScore = 0, scoreAnim = 0;
+// ---------- score, streaks & callouts ----------
+// Rules reconstructed from a screen recording of the original (exact formulas weren't visible):
+//   card from the waste onto the board 10,000 · onto a foundation 15,000 · board to board 2,000
+//   board to foundation 15,000 · each card uncovered +5,000 · foundation back to board -15,000
+//   3rd+ consecutive play from the waste without drawing: +5,000 x (n+2) bonus  -> "n in a row!"
+//   moving 3+ cards at once +12,000 -> "Solid" · a foundation play that uncovers a card +40,000 -> "Cunning!"
+//   every second 3-in-a-row run turns on x2 ("Hot Streak!") for the rest of that run and the next one
+let shownScore = 0, scoreAnim = 0;
 const money = v => '$ ' + Math.round(v).toLocaleString('en-US');
 function setMult(m) {
-  mult = m; $('#x2').classList.toggle('hidden', m < 2);
+  if (S) S.mult = m;
+  $('#x2').classList.toggle('hidden', m < 2);
+  $('#score').classList.toggle('x2', m > 1);
 }
-function award(base, noStreak) {
-  if (!base) return;
-  const now = Date.now();
-  if (noStreak || base < 0) { streakN = 0; setMult(1); }
-  else {
-    streakN = now - lastScoreAt < STREAK_GAP ? streakN + 1 : 1;
-    lastScoreAt = now;
-    if (streakN >= STREAK_NEEDED && mult === 1) { setMult(2); hotStreak(); }
+function scoreMove(info, reveals) {
+  const k = info.kind;
+  S.run = S.run || 0; S.runsHit = S.runsHit || 0; S.mult = S.mult || 1;
+  if (k === 'draw' || k === 'recycle') {         // drawing ends the current run of plays from the waste
+    S.run = 0;
+    if (S.mult > 1 && --S.x2Runs <= 0) setMult(1);
+    return;
   }
-  S.score = Math.max(0, (S.score || 0) + base * (base > 0 ? mult : 1));
+  let pts = 0, hot = false; const calls = [];
+  if (k === 'fromfound') pts -= 15000;
+  if (k === 'waste') {
+    S.run++;
+    pts += info.toFound ? 15000 : 10000;
+    if (S.run >= 3) {
+      pts += 5000 * (S.run + 2);
+      calls.push(`${S.run} in a row!`);
+      if (S.run === 3 && ++S.runsHit % 2 === 0 && S.mult === 1) { hot = true; calls.push('Hot Streak!'); }
+    }
+  }
+  if (k === 'tabtab') { pts += 2000; if (info.count >= 3) { pts += 12000; calls.push('Solid'); } }
+  if (k === 'tofound') { pts += 15000; if (reveals) { pts += 40000; calls.push('Cunning!'); } }
+  pts += reveals * 5000;
+  addPoints(pts);
+  // x2 starts with the play after the one that set off the Hot Streak (227k -> 262k in the recording)
+  if (hot) { setMult(2); S.x2Runs = 2; sparkleBurst(); }
+  calls.forEach(callout);
 }
-function hotStreak() {
-  const el = $('#hotstreak'); el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+function addPoints(pts) {
+  S.score = Math.max(0, (S.score || 0) + (pts > 0 ? pts * (S.mult || 1) : pts));
 }
 function updateHud(instant) {
   const target = S.score || 0;
@@ -158,6 +196,61 @@ function updateHud(instant) {
   const from = shownScore, t0 = performance.now();
   const step = t => { const k = Math.min(1, (t - t0) / 450); shownScore = from + (target - from) * (1 - Math.pow(1 - k, 3)); paint(shownScore); if (k < 1) scoreAnim = requestAnimationFrame(step); };
   scoreAnim = requestAnimationFrame(step);
+}
+
+// callouts: text rises from the bar while the rainbow "colorFlare" sprite sweeps in behind it
+const calloutQ = []; let calloutBusy = false;
+function callout(text) { calloutQ.push(text); if (!calloutBusy) nextCallout(); }
+function nextCallout() {
+  const text = calloutQ.shift(); if (text == null) { calloutBusy = false; return; }
+  calloutBusy = true;
+  const box = $('#callout'), fl = box.querySelector('.flare'), tx = box.querySelector('.ctext');
+  tx.textContent = text;
+  fl.getAnimations().forEach(a => a.cancel()); tx.getAnimations().forEach(a => a.cancel());
+  fl.animate([{ opacity: 0, transform: 'translate(-12%, 6%) scale(.9)' }, { opacity: .95, transform: 'translate(0,0) scale(1)', offset: .2 },
+              { opacity: .9, offset: .65 }, { opacity: 0, transform: 'translate(4%, -2%) scale(1.02)' }], { duration: 1900, easing: 'ease-out' });
+  tx.animate([{ opacity: 0, transform: 'translateY(160%)' }, { opacity: 1, transform: 'translateY(0)', offset: .18 },
+              { opacity: 1, offset: .72 }, { opacity: 0 }], { duration: 2000, easing: 'ease-out' });
+  setTimeout(nextCallout, 1500);
+}
+
+// Hot Streak sparkles: glowing white / pink / cyan particles burst from the score and drift up and right
+let sparkRAF = 0; const sparks = [];
+const sparkImg = new Image(); sparkImg.src = 'img/particle-64.png';
+const glowImg = new Image(); glowImg.src = 'img/star-64.png';
+const SPARK_COLORS = [[255, 255, 255], [255, 120, 220], [120, 235, 255], [255, 255, 255]];
+const tinted = {};
+function tintedGlow(rgb) {
+  const key = rgb.join(); if (tinted[key]) return tinted[key];
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  x.drawImage(glowImg, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = `rgb(${key})`; x.fillRect(0, 0, 64, 64);
+  return (tinted[key] = c);
+}
+function sparkleBurst() {
+  const cv = $('#sparks'), dpr = devicePixelRatio || 1;
+  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+  const left = (innerWidth - 320 * U) / 2;
+  const ox = (left + 30 * U) * dpr, oy = (innerHeight - 24 * U) * dpr;
+  for (let i = 0; i < 46; i++) {
+    const a = -Math.PI / 4 + (Math.random() - .5) * 1.5, sp = (25 + Math.random() * 70) * U * dpr;
+    sparks.push({ x: ox + (Math.random() - .5) * 44 * U * dpr, y: oy + (Math.random() - .5) * 26 * U * dpr,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 3 + Math.random() * 3,
+      size: (5 + Math.random() * 11) * U * dpr, col: SPARK_COLORS[i % SPARK_COLORS.length], tw: Math.random() * 6 });
+  }
+  if (!sparkRAF) { let last = performance.now(); const step = t => {
+    const dt = Math.min(.05, (t - last) / 1000); last = t;
+    const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, cv.width, cv.height); ctx.globalCompositeOperation = 'lighter';
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i]; p.life += dt;
+      if (p.life > p.max || current !== 'game') { sparks.splice(i, 1); continue; }
+      p.vx *= Math.pow(.55, dt); p.vy *= Math.pow(.55, dt); p.vy -= 4 * U * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      const fade = Math.min(1, p.life * 1.6) * (1 - p.life / p.max), tw = .75 + .25 * Math.sin(p.life * 9 + p.tw);
+      const g = p.size * 2.4 * tw;
+      ctx.globalAlpha = fade * .6; ctx.drawImage(tintedGlow(p.col), p.x - g / 2, p.y - g / 2, g, g);
+      ctx.globalAlpha = fade; const c = p.size * tw; ctx.drawImage(sparkImg, p.x - c / 2, p.y - c / 2, c, c);
+    }
+    if (sparks.length) sparkRAF = requestAnimationFrame(step); else { sparkRAF = 0; ctx.clearRect(0, 0, cv.width, cv.height); }
+  }; sparkRAF = requestAnimationFrame(step); }
 }
 
 // ---------- rules ----------
@@ -185,13 +278,13 @@ function legal(src, dst) {
   return false;
 }
 
-function commit(fn, points) {
+function commit(fn, info) {
   const before = snap();
   fn();
   // auto-flip exposed tableau cards
   let reveals = 0;
   for (const t of S.tab) if (t.length && !S.up[top(t)]) { S.up[top(t)] = true; reveals++; }
-  award((points || 0) + reveals * 2500, points < 0);
+  scoreMove(info, reveals);
   S.moves++;
   markStarted();
   undoStack.push(before); if (undoStack.length > 300) undoStack.shift();
@@ -207,11 +300,13 @@ function doMove(src, dst) {
     else cards = [S.found[src.i].pop()];
     if (dst.pile === 'found') S.found[dst.i].push(...cards);
     else S.tab[dst.i].push(...cards);
-  }, dst.pile === 'found' ? 5000 : src.pile === 'found' ? -5000 : src.pile === 'waste' ? 1000 : 0);
+  }, { kind: src.pile === 'waste' ? 'waste' : src.pile === 'found' ? 'fromfound' : dst.pile === 'found' ? 'tofound' : 'tabtab',
+       toFound: dst.pile === 'found', count: src.pile === 'tab' ? S.tab[src.i].length - src.j : 1 });
 }
 
 function tapStock() {
   if (!S.stock.length && !S.waste.length) return;
+  const recycle = !S.stock.length;
   commit(() => {
     if (S.stock.length) {
       const n = Math.min(S.mode, S.stock.length);
@@ -221,7 +316,7 @@ function tapStock() {
       while (S.waste.length) { const c = S.waste.pop(); S.up[c] = false; S.stock.push(c); }
       S.fan = 0;
     }
-  });
+  }, { kind: recycle ? 'recycle' : 'draw' });
 }
 
 function autoTarget(src) {
@@ -242,7 +337,7 @@ function autoTarget(src) {
 function undo() {
   if (!undoStack.length || S.won) return;
   S = JSON.parse(undoStack.pop());
-  streakN = 0; setMult(1);
+  setMult(S.mult || 1);
   save(); updateHud(); render();
   checkAutoFinish();
 }
@@ -288,8 +383,8 @@ function runAutoFinish() {
     if (st[0] === 'draw') {
       if (S.stock.length) { const n = Math.min(S.mode, S.stock.length); for (let k = 0; k < n; k++) { const c = S.stock.pop(); S.up[c] = true; S.waste.push(c); } S.fan = n; }
       else { while (S.waste.length) { const c = S.waste.pop(); S.up[c] = false; S.stock.push(c); } S.fan = 0; }
-    } else if (st[0] === 'tab') { S.found[st[2]].push(S.tab[st[1]].pop()); award(5000); }
-    else { S.found[st[2]].push(S.waste.pop()); S.fan = Math.max(S.waste.length ? 1 : 0, S.fan - 1); award(5000); }
+    } else if (st[0] === 'tab') { S.found[st[2]].push(S.tab[st[1]].pop()); addPoints(15000); }
+    else { S.found[st[2]].push(S.waste.pop()); S.fan = Math.max(S.waste.length ? 1 : 0, S.fan - 1); addPoints(15000); }
     S.moves++; updateHud(); render();
     setTimeout(tick, st[0] === 'draw' ? 60 : 85);
   };
@@ -303,7 +398,7 @@ function win() {
   st.won++; st.streak++; st.bestStreak = Math.max(st.bestStreak, st.streak);
   if (st.bestTime == null || S.time < st.bestTime) st.bestTime = S.time;
   if (st.bestMoves == null || S.moves < st.bestMoves) st.bestMoves = S.moves;
-  award(50000); updateHud();
+  addPoints(50000); updateHud();
   st.bestScore = Math.max(st.bestScore || 0, S.score);
   LS.set('stats', stats); save();
   $('#btn-autofinish').classList.add('hidden');
@@ -385,7 +480,8 @@ function layoutGeo() {
 
 const px = v => (v * U).toFixed(2) + 'px';
 const sprPos = name => { const p = SPR[name]; return `${px(-p[0] / 2)} ${px(-p[1] / 2)}`; };
-function place(el, x, y, z, face, animateFlip) {
+// rot: face-down cards in the columns are drawn upside down (navy end up), like the original
+function place(el, x, y, z, face, animateFlip, rot) {
   el.style.transform = `translate3d(${px(x)},${px(y)},0)`;
   el.style.zIndex = z;
   if (!face) return;
@@ -394,31 +490,37 @@ function place(el, x, y, z, face, animateFlip) {
   const wasBack = el.dataset.face === 'back', isBack = face === 'back';
   const flipping = el.face && animateFlip && el.dataset.face && wasBack !== isBack;
   el.dataset.face = face;
-  if (flipping) flipCard(target, pos); else if (!target._flipping) target.style.backgroundPosition = pos; else target._target = pos;
+  if (flipping) flipCard(target, pos, rot);
+  else if (!target._flipping) { target.style.backgroundPosition = pos; if (el.face) el.face.classList.toggle('rot', !!rot); }
+  else { target._target = pos; target._rotTarget = !!rot; }
 }
 // two-half flip: rotate edge-on showing the old side, swap art, rotate back showing the new side
-function flipCard(face, pos) {
-  face._target = pos;
+function flipCard(face, pos, rot) {
+  face._target = pos; face._rotTarget = !!rot;
   if (face._flipping) return;
   face._flipping = true;
-  const a = face.animate([{ transform: 'rotateY(0deg) scale(1)' }, { transform: 'rotateY(90deg) scale(1.08)' }], { duration: 120, easing: 'ease-in' });
+  const r0 = face.classList.contains('rot') ? 'rotate(180deg) ' : '';
+  const a = face.animate([{ transform: r0 + 'rotateY(0deg) scale(1)' }, { transform: r0 + 'rotateY(90deg) scale(1.08)' }], { duration: 120, easing: 'ease-in' });
   a.onfinish = () => {
-    face.style.backgroundPosition = face._target;
-    const b = face.animate([{ transform: 'rotateY(-90deg) scale(1.08)' }, { transform: 'rotateY(0deg) scale(1)' }], { duration: 130, easing: 'ease-out' });
-    b.onfinish = () => { face._flipping = false; face.style.backgroundPosition = face._target; };
+    face.style.backgroundPosition = face._target; face.classList.toggle('rot', face._rotTarget);
+    const r1 = face._rotTarget ? 'rotate(180deg) ' : '';
+    const b = face.animate([{ transform: r1 + 'rotateY(-90deg) scale(1.08)' }, { transform: r1 + 'rotateY(0deg) scale(1)' }], { duration: 130, easing: 'ease-out' });
+    b.onfinish = () => { face._flipping = false; face.style.backgroundPosition = face._target; face.classList.toggle('rot', face._rotTarget); };
   };
 }
+let dealBusyUntil = 0;
+const dealing = () => performance.now() < dealBusyUntil;
 
 let positions = {};   // card -> {x,y}
 function render(instant, dealing) {
   if (!S || !cardEls.length) return;
   const g = layoutGeo();
   positions = {};
-  const setCard = (c, x, y, z, faceUp) => {
+  const setCard = (c, x, y, z, faceUp, rot) => {
     const el = cardEls[c];
     el.style.visibility = '';
     if (instant) el.classList.add('nofx');
-    place(el, x, y, z, faceUp ? sprName(c) : 'back', !instant && !dealing);
+    place(el, x, y, z, faceUp ? sprName(c) : 'back', !instant && !dealing, rot);
     positions[c] = { x, y };
   };
   // slots
@@ -446,16 +548,32 @@ function render(instant, dealing) {
     const need2 = g.tabY + CH + nDown * dn + Math.max(0, nUp - 1) * upo;
     if (need2 > g.bottom && nDown) dn = Math.max(3, (g.bottom - g.tabY - CH - Math.max(0, nUp - 1) * upo) / nDown);
     let y = g.tabY;
-    t.forEach((c, k) => { setCard(c, colX(i), y, 100 + k, S.up[c]); y += S.up[c] ? upo : dn; });
+    t.forEach((c, k) => {
+      const up = S.up[c] && !dealing;            // while dealing, the top cards land face-down and flip after
+      setCard(c, colX(i), y, 100 + k, up, !up); y += S.up[c] ? upo : dn;
+    });
   });
   if (dealing) {
-    // fly cards out from the stock
-    cardEls.forEach(el => { el.classList.add('nofx'); });
-    const saved = cardEls.map(el => el.style.transform);
-    cardEls.forEach(el => el.style.transform = `translate3d(${px(g.stockX)},${px(g.topY)},0)`);
-    void board.offsetWidth;
-    cardEls.forEach((el, c) => { el.classList.remove('nofx'); el.style.transitionDelay = (S.stock.includes(c) ? 0 : Math.random() * 0.25) + 's'; el.style.transform = saved[c]; });
-    setTimeout(() => cardEls.forEach(el => el.style.transitionDelay = ''), 600);
+    // like the original: cards stream out of the deck in an arc along the top, row by row across the
+    // columns, then the top card of each column flips face-up from left to right
+    const STEP = 34, FLY = 380, order = [];
+    for (let r = 0; r < 7; r++) for (let j = r; j < 7; j++) order.push(S.tab[j][r]);
+    const from = `translate3d(${px(g.stockX)},${px(g.topY)},0)`;
+    const landed = order.length * STEP + FLY;
+    dealBusyUntil = performance.now() + landed + 7 * 90 + 300;
+    cardEls.forEach(el => { el.getAnimations().forEach(a => a.cancel()); el.classList.add('nofx'); });
+    order.forEach((c, i) => {
+      const el = cardEls[c], p = positions[c], to = el.style.transform;
+      const mid = `translate3d(${px(g.stockX + (p.x - g.stockX) * .55)},${px(g.topY + (p.y - g.topY) * .25 - 10)},0) rotate(${-8 + Math.random() * 6}deg)`;
+      el.animate([{ transform: from }, { transform: mid, offset: .5 }, { transform: to }],
+                 { duration: FLY, delay: i * STEP, easing: 'cubic-bezier(.3,.55,.35,1)', fill: 'backwards' });
+    });
+    setTimeout(() => cardEls.forEach(el => el.classList.remove('nofx')), 50);
+    S.tab.forEach((t, i) => setTimeout(() => {
+      if (!S || S.tab[i] !== t || !t.length) return;
+      const c = top(t), p = positions[c];
+      if (p && S.up[c]) place(cardEls[c], p.x, p.y, 100 + t.length - 1, sprName(c), true, false);
+    }, landed + i * 90));
   } else if (instant) {
     void board.offsetWidth; cardEls.forEach(el => el.classList.remove('nofx'));
   }
@@ -471,7 +589,7 @@ function locate(c) {
 
 let drag = null;
 board.addEventListener('pointerdown', e => {
-  if (!S || S.won || finishing || drag) return;
+  if (!S || S.won || finishing || drag || dealing()) return;
   const r = board.getBoundingClientRect();
   const lx = (e.clientX - r.left) / U, ly = (e.clientY - r.top) / U;
   const g = layoutGeo();
@@ -527,7 +645,9 @@ function nudge(cards) {
 }
 
 // ---------- dialog ----------
-function dialog(title, text, btns) {
+// bare: just the buttons floating over the board, like the original's New Game / Cancel
+function dialog(title, text, btns, bare) {
+  $('#dialog').classList.toggle('bare', !!bare);
   $('#dlg-title').textContent = title; $('#dlg-text').textContent = text;
   const wrap = $('#dlg-btns'); wrap.innerHTML = '';
   btns.forEach(b => { const el = document.createElement('button'); el.className = 'imgbtn ' + (b.ok ? 'ok' : 'wide'); el.dataset.img = b.img; wrap.appendChild(el); wireImgBtn(el, b.tap); });
@@ -561,7 +681,10 @@ function renderHelp() {
 
 // ---------- wiring ----------
 function wire() {
-  wireImgBtn($('#mi-play'), () => { if (!S || S.won) deal(); show('game'); checkAutoFinish(); });
+  wireImgBtn($('#mi-play'), () => {
+    const fresh = !S || S.won;
+    show('game', true, () => { if (fresh) deal(); checkAutoFinish(); });
+  });
   wireImgBtn($('#mi-settings'), () => show('settings'));
   wireImgBtn($('#mi-stats'), () => show('stats'));
   wireImgBtn($('#mi-help'), () => show('help'));
@@ -579,13 +702,13 @@ function wire() {
   wireImgBtn($('#reset-stats'), () => dialog('Reset stats?', 'This clears your Draw 1 and Draw 3 statistics.', [
     { img: 'reset-button', wide: true, tap: () => { stats = { 1: blankStats(), 3: blankStats() }; LS.set('stats', stats); closeDialog(); renderStats(); } },
     { img: 'cancel', wide: true, tap: closeDialog }]));
-  $('#btn-menu').addEventListener('click', () => { stopFx(); show('menu'); });
-  $('#btn-undo').addEventListener('click', () => { if (!finishing) undo(); });
+  $('#btn-menu').addEventListener('click', () => { if (dealing()) return; stopFx(); show('menu', true); });
+  $('#btn-undo').addEventListener('click', () => { if (!finishing && !dealing()) undo(); });
   $('#btn-deal').addEventListener('click', () => {
-    if (finishing) return;
-    if (S && S.started && !S.won) dialog('New game?', 'Deal a new hand? This one will count as a loss.', [
+    if (finishing || dealing()) return;
+    if (S && S.started && !S.won) dialog('', '', [
       { img: 'newgame', wide: true, tap: () => { closeDialog(); stats[S.mode].streak = 0; LS.set('stats', stats); deal(); } },
-      { img: 'cancel', wide: true, tap: closeDialog }]);
+      { img: 'cancel', wide: true, tap: closeDialog }], true);
     else deal();
   });
   wireImgBtn($('#btn-autofinish'), runAutoFinish);
@@ -599,11 +722,12 @@ const Stars = (() => {
   let ang = Math.random() * Math.PI * 2, last = 0, raf = 0;
   // tilt is followed by a critically damped spring, so star motion always eases in and out (no kicks)
   const smooth = { x: 0, y: 0, vx: 0, vy: 0 }; let speedMult = 1;
-  const SPRING = 7;                                           // rad/s; settles in about 0.6s
+  const SPRING = 4;                                           // rad/s; settles in about 1.2s, like the original
   const off = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   // star textures are 1024x1024; like the original, one tile spans about two screens. The far layer is
   // smaller and slower; nudge = how strongly it slides sideways when you tilt across the drift
-  const LAYERS = [{ size: 640, speed: 7, nudge: 0.6 }, { size: 800, speed: 13, nudge: 1 }];
+  // drift speeds in points/s, measured from a recording of the original (~5 pt/s for the brighter layer)
+  const LAYERS = [{ size: 640, speed: 2.5, nudge: 0.6 }, { size: 800, speed: 5, nudge: 1 }];
   const NUDGE = 0.30;                                        // full sideways tilt = 30% of the screen width
   addEventListener('deviceorientation', e => {
     if (e.gamma == null || e.beta == null) return;
@@ -654,7 +778,7 @@ const Stars = (() => {
 // Android back button hook (called from the native wrapper); returns true if handled
 window.androidBack = function () {
   if (!$('#dialog').classList.contains('hidden')) { closeDialog(); return true; }
-  if (current !== 'menu') { stopFx(); show('menu'); return true; }
+  if (current !== 'menu') { stopFx(); show('menu', current === 'game'); return true; }
   return false;
 };
 
@@ -664,7 +788,7 @@ wire();
 renderHelp();
 applyTheme();
 S = LS.get('game', null);
-if (!S || !S.tab) deal(); else { updateHud(true); }
+if (!S || !S.tab) deal(); else { setMult(S.mult || 1); updateHud(true); }
 sizeUp();
 startTimer();
 Stars.start();
