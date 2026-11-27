@@ -597,19 +597,26 @@ function wire() {
 const Stars = (() => {
   const tilt = { x: 0, y: 0 }, base = { g: null, b: null };
   let ang = Math.random() * Math.PI * 2, last = 0, raf = 0;
-  const smooth = { x: 0, y: 0 }; let speedMult = 1;   // eased versions of tilt & speed
+  // tilt is followed by a critically damped spring, so star motion always eases in and out (no kicks)
+  const smooth = { x: 0, y: 0, vx: 0, vy: 0 }; let speedMult = 1;
+  const SPRING = 7;                                           // rad/s; settles in about 0.6s
   const off = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   // star textures are 1024x1024; like the original, one tile spans about two screens. The far layer is
   // smaller and slower; nudge = how strongly it slides sideways when you tilt across the drift
   const LAYERS = [{ size: 640, speed: 7, nudge: 0.6 }, { size: 800, speed: 13, nudge: 1 }];
   const NUDGE = 0.30;                                        // full sideways tilt = 30% of the screen width
   addEventListener('deviceorientation', e => {
-    if (e.gamma == null) return;
-    // left/right is measured from level; front/back from however the phone is usually held (slowly adapting)
-    if (base.b == null) base.b = e.beta;
-    base.g = 0; base.b += (e.beta - base.b) * 0.0008;
-    const cl = v => Math.max(-1, Math.min(1, v));
-    tilt.x = cl((e.gamma - base.g) / 25); tilt.y = cl((e.beta - base.b) / 25);
+    if (e.gamma == null || e.beta == null) return;
+    // Use the direction of "up" in screen coordinates rather than the raw angles: beta/gamma flip
+    // abruptly when the phone is held near vertical (gimbal lock), but this vector stays continuous.
+    const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180;
+    const sideways = Math.sin(g) * Math.cos(b);           // + when the right edge dips
+    const upright = Math.sin(b);                          // grows as the top edge lifts
+    // front/back is measured from however the phone is usually held (slowly adapting)
+    if (base.b == null) base.b = upright;
+    base.b += (upright - base.b) * 0.0008;
+    const cl = v => Math.max(-1, Math.min(1, v)), FULL = Math.sin(25 * Math.PI / 180);   // ~25 degrees = full effect
+    tilt.x = cl(sideways / FULL); tilt.y = cl((upright - base.b) / FULL);
   });
   function frame(t) {
     raf = requestAnimationFrame(frame);
@@ -619,7 +626,11 @@ const Stars = (() => {
     const dx = Math.cos(ang), dy = Math.sin(ang);
     // ease the raw sensor reading (removes jitter), then ease the speed toward its target
     const ease = tau => 1 - Math.exp(-dt / tau);
-    smooth.x += (tilt.x - smooth.x) * ease(0.25); smooth.y += (tilt.y - smooth.y) * ease(0.25);
+    for (const k of ['x', 'y']) {
+      const v = 'v' + k;
+      smooth[v] += (SPRING * SPRING * (tilt[k] - smooth[k]) - 2 * SPRING * smooth[v]) * dt;
+      smooth[k] += smooth[v] * dt;
+    }
     const along = smooth.x * dx + smooth.y * dy;             // tilting toward the motion speeds it up
     // continuous curve: full tilt against = 1/4 speed, level = 1x, full tilt with = 4x; never fully stops
     const target = Math.pow(4, along);
