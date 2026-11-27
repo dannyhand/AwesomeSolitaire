@@ -1,8 +1,8 @@
-# Awesome Solitaire (Android rebuild)
+# Awesome Solitaire (Web and Android rebuild)
 
 A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 2010), made from the art inside my own backed-up IPA (`net.woltergroup.tgd.DiscoSolitaire` v1.1). The original game code was compiled for iOS and can't run on Android, so the Klondike game is rewritten in HTML/JS around the original art and wrapped in a small native Android WebView app.
 
-> Original art, fonts and help text © Wolter Group New York, Inc. This repo is private and for personal use only. Don't publish it.
+> Original art © Wolter Group New York, Inc.
 >
 > Card sound: ["card-slide" by bapttx](https://freesound.org/s/843344/) (Freesound), CC0 1.0. It's used for every card and menu sound (`www/sound-data.js`).
 
