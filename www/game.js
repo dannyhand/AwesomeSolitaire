@@ -273,9 +273,8 @@ function callout(text) { calloutQ.push(text); if (!calloutBusy) nextCallout(); }
 function nextCallout() {
   const text = calloutQ.shift(); if (text == null) { calloutBusy = false; return; }
   calloutBusy = true;
-  const n = parseInt(text, 10);
-  if (text === 'Hot Streak!') { sfx('hot'); buzz('hot'); }
-  else if (text !== 'Shuffling…' && text !== 'No moves left') { sfx('chime', { level: n || 3, vary: 0 }); buzz('streak'); }
+  if (text === 'Hot Streak!') buzz('hot');
+  else if (text !== 'Shuffling…' && text !== 'No moves left') buzz('streak');
   const box = $('#callout'), fl = box.querySelector('.flare'), tx = box.querySelector('.ctext');
   tx.textContent = text;
   fl.getAnimations().forEach(a => a.cancel()); tx.getAnimations().forEach(a => a.cancel());
@@ -383,7 +382,6 @@ setInterval(() => {
 // a card that's just been turned face-up gets a little glint: sparkles twinkle over its face, then float up and out
 function flipGlint(c) {
   const p = positions[c]; if (!p) return;
-  sfx('glint', { delay: .3, gain: .55 });
   const r = board.getBoundingClientRect();
   spawnSparks(r.left + (p.x + CW / 2) * U, r.top + (p.y + CH * .45) * U, { n: 15, sx: CW * .75 * U, sy: CH * .55 * U, speed: [6, 26],
     dir: -Math.PI / 3, fan: 2.4, life: [1.1, 1.8], size: [10, 19], colors: [[110, 175, 255], [80, 150, 255], [170, 210, 255]],
@@ -544,7 +542,7 @@ function win() {
   if (st.bestTime == null || S.time < st.bestTime) st.bestTime = S.time;
   if (st.bestMoves == null || S.moves < st.bestMoves) st.bestMoves = S.moves;
   addPoints(50000); updateHud();
-  sfx('win'); buzz('win');
+  buzz('win');
   if (S.daily) { const dk = `${S.daily}-d${S.mode}`; stats.daily = stats.daily || {}; stats.daily[dk] = Math.max(stats.daily[dk] || 0, S.score); }
   st.bestScore = Math.max(st.bestScore || 0, S.score);
   LS.set('stats', stats); save();
@@ -721,7 +719,7 @@ function render(instant, dealing) {
       const mid = `translate3d(${px(g.stockX + (p.x - g.stockX) * .55)},${px(g.topY + (p.y - g.topY) * .25 - 10)},0) rotate(${-8 + Math.random() * 6}deg)`;
       el.animate([{ transform: from }, { transform: mid, offset: .5 }, { transform: to }],
                  { duration: FLY, delay: i * STEP, easing: 'cubic-bezier(.3,.55,.35,1)', fill: 'backwards' });
-      if (i % 2 === 0) setTimeout(() => sfx('place', { gain: .3, vary: .15 }), i * STEP + FLY * .8);
+      if (i % 3 === 0) setTimeout(() => sfx('place', { gain: .35, vary: .15, throttle: .08 }), i * STEP + FLY * .4);
     });
     setTimeout(() => cardEls.forEach(el => el.classList.remove('nofx')), 50);
     S.tab.forEach((t, i) => setTimeout(() => {
@@ -796,7 +794,7 @@ board.addEventListener('pointerup', endDrag);
 board.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) { drag.cards.forEach(c => cardEls[c].classList.remove('drag')); drag = null; render(); } });
 
 function nudge(cards) {
-  sfx('invalid'); buzz('invalid');
+  buzz('invalid');
   cards.forEach(c => { const el = cardEls[c]; el.classList.remove('hint'); void el.offsetWidth; el.classList.add('hint'); setTimeout(() => el.classList.remove('hint'), 1100); });
 }
 
@@ -811,7 +809,7 @@ async function showHint() {
   const path = await Solver.run('hint', [g, HINT_BUDGET]);
   hinting = false;
   const h = (path && path.length && hintFromOp(path[0], g)) || heuristicHint();
-  if (!h) { callout('No moves left'); sfx('invalid'); return; }
+  if (!h) { callout('No moves left'); buzz('invalid'); return; }
   flashHint(h);
 }
 function hintFromOp(u, g) {
