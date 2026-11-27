@@ -117,7 +117,7 @@ function deal() {
   stopFx();
   const deck = newDeck();
   S = { stock: [], waste: [], found: [[], [], [], []], tab: [[], [], [], [], [], [], []], up: Array(52).fill(false),
-        fan: 0, moves: 0, time: 0, score: 0, run: 0, runsHit: 0, mult: 1, x2Runs: 0, mode: settings.mode, started: false, won: false };
+        fan: 0, moves: 0, time: 0, score: 0, run: 0, runsHit: 0, mult: 1, x2Runs: 0, seed: Math.floor(Math.random() * 1e9), mode: settings.mode, started: false, won: false };
   for (let i = 0; i < 7; i++) for (let j = i; j < 7; j++) S.tab[j].push(deck.pop());
   for (let i = 0; i < 7; i++) S.up[S.tab[i][S.tab[i].length - 1]] = true;
   S.stock = deck;
@@ -226,16 +226,16 @@ function tintedGlow(rgb) {
   x.drawImage(glowImg, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = `rgb(${key})`; x.fillRect(0, 0, 64, 64);
   return (tinted[key] = c);
 }
-function sparkleBurst() {
+// spawn sparkles around a point (screen CSS px). opts: n, sx/sy spread, speed, dir (radians, spread `fan`),
+// life, size, colors, delay
+function spawnSparks(cx, cy, o) {
   const cv = $('#sparks'), dpr = devicePixelRatio || 1;
-  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
-  const left = (innerWidth - 320 * U) / 2;
-  const ox = (left + 30 * U) * dpr, oy = (innerHeight - 24 * U) * dpr;
-  for (let i = 0; i < 46; i++) {
-    const a = -Math.PI / 4 + (Math.random() - .5) * 1.5, sp = (25 + Math.random() * 70) * U * dpr;
-    sparks.push({ x: ox + (Math.random() - .5) * 44 * U * dpr, y: oy + (Math.random() - .5) * 26 * U * dpr,
-      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 3 + Math.random() * 3,
-      size: (5 + Math.random() * 11) * U * dpr, col: SPARK_COLORS[i % SPARK_COLORS.length], tw: Math.random() * 6 });
+  if (!sparks.length) { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
+  for (let i = 0; i < o.n; i++) {
+    const a = o.dir + (Math.random() - .5) * o.fan, sp = (o.speed[0] + Math.random() * (o.speed[1] - o.speed[0])) * U * dpr;
+    sparks.push({ x: (cx + (Math.random() - .5) * o.sx) * dpr, y: (cy + (Math.random() - .5) * o.sy) * dpr,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: -(o.delay || 0) * Math.random(), max: o.life[0] + Math.random() * (o.life[1] - o.life[0]),
+      size: (o.size[0] + Math.random() * (o.size[1] - o.size[0])) * U * dpr, col: o.colors[i % o.colors.length], tw: Math.random() * 6, rise: o.rise || 0, normal: !!o.normal, halo: o.halo || .6 });
   }
   if (!sparkRAF) { let last = performance.now(); const step = t => {
     const dt = Math.min(.05, (t - last) / 1000); last = t;
@@ -243,14 +243,32 @@ function sparkleBurst() {
     for (let i = sparks.length - 1; i >= 0; i--) {
       const p = sparks[i]; p.life += dt;
       if (p.life > p.max || current !== 'game') { sparks.splice(i, 1); continue; }
-      p.vx *= Math.pow(.55, dt); p.vy *= Math.pow(.55, dt); p.vy -= 4 * U * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-      const fade = Math.min(1, p.life * 1.6) * (1 - p.life / p.max), tw = .75 + .25 * Math.sin(p.life * 9 + p.tw);
+      if (p.life < 0) continue;                                  // not born yet
+      p.vx *= Math.pow(.55, dt); p.vy *= Math.pow(.55, dt); p.vy -= (4 + p.rise) * U * dpr * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      const fade = Math.min(1, p.life * (p.normal ? 5 : 1.6)) * (1 - p.life / p.max), tw = .75 + .25 * Math.sin(p.life * 9 + p.tw);
       const g = p.size * 2.4 * tw;
-      ctx.globalAlpha = fade * .6; ctx.drawImage(tintedGlow(p.col), p.x - g / 2, p.y - g / 2, g, g);
+      // additive light vanishes on the cream card faces, so card glints use normal blending
+      ctx.globalCompositeOperation = p.normal ? 'source-over' : 'lighter';
+      ctx.globalAlpha = fade * p.halo; ctx.drawImage(tintedGlow(p.col), p.x - g / 2, p.y - g / 2, g, g);
       ctx.globalAlpha = fade; const c = p.size * tw; ctx.drawImage(sparkImg, p.x - c / 2, p.y - c / 2, c, c);
+      if (p.normal) { ctx.globalAlpha = fade * .9; ctx.drawImage(sparkImg, p.x - c / 2, p.y - c / 2, c, c); }
     }
     if (sparks.length) sparkRAF = requestAnimationFrame(step); else { sparkRAF = 0; ctx.clearRect(0, 0, cv.width, cv.height); }
   }; sparkRAF = requestAnimationFrame(step); }
+}
+// Hot Streak: big burst from the score, drifting up and right
+function sparkleBurst() {
+  const left = (innerWidth - 320 * U) / 2;
+  spawnSparks(left + 30 * U, innerHeight - 24 * U, { n: 46, sx: 44 * U, sy: 26 * U, speed: [25, 95], dir: -Math.PI / 4, fan: 1.5,
+    life: [3, 6], size: [5, 16], colors: SPARK_COLORS });
+}
+// a card that's just been turned face-up gets a little glint: sparkles twinkle over its face, then float up and out
+function flipGlint(c) {
+  const p = positions[c]; if (!p) return;
+  const r = board.getBoundingClientRect();
+  spawnSparks(r.left + (p.x + CW / 2) * U, r.top + (p.y + CH * .45) * U, { n: 15, sx: CW * .75 * U, sy: CH * .55 * U, speed: [6, 26],
+    dir: -Math.PI / 3, fan: 2.4, life: [1.1, 1.8], size: [10, 19], colors: [[110, 175, 255], [80, 150, 255], [170, 210, 255]],
+    delay: .3, rise: 6, normal: true, halo: .85 });
 }
 
 // ---------- rules ----------
@@ -282,13 +300,14 @@ function commit(fn, info) {
   const before = snap();
   fn();
   // auto-flip exposed tableau cards
-  let reveals = 0;
-  for (const t of S.tab) if (t.length && !S.up[top(t)]) { S.up[top(t)] = true; reveals++; }
+  let reveals = 0; const revealed = [];
+  for (const t of S.tab) if (t.length && !S.up[top(t)]) { S.up[top(t)] = true; reveals++; revealed.push(top(t)); }
   scoreMove(info, reveals);
   S.moves++;
   markStarted();
   undoStack.push(before); if (undoStack.length > 300) undoStack.shift();
   save(); updateHud(); render();
+  revealed.forEach(c => setTimeout(() => flipGlint(c), 150));
   afterMove();
 }
 
@@ -481,8 +500,8 @@ function layoutGeo() {
 const px = v => (v * U).toFixed(2) + 'px';
 const sprPos = name => { const p = SPR[name]; return `${px(-p[0] / 2)} ${px(-p[1] / 2)}`; };
 // rot: face-down cards in the columns are drawn upside down (navy end up), like the original
-function place(el, x, y, z, face, animateFlip, rot) {
-  el.style.transform = `translate3d(${px(x)},${px(y)},0)`;
+function place(el, x, y, z, face, animateFlip, rot, tilt) {
+  el.style.transform = `translate3d(${px(x)},${px(y)},0)` + (tilt ? ` rotate(${tilt.toFixed(2)}deg)` : '');
   el.style.zIndex = z;
   if (!face) return;
   const target = el.face || el;
@@ -510,17 +529,19 @@ function flipCard(face, pos, rot) {
 }
 let dealBusyUntil = 0;
 const dealing = () => performance.now() < dealBusyUntil;
+// the original's waste pile looks hand-tossed: every card sits a few degrees off, differently each game
+const wasteTilt = c => ((((c + 1) * 2654435761 + (S.seed || 0)) >>> 0) % 1000 / 1000 - .5) * 9;
 
 let positions = {};   // card -> {x,y}
 function render(instant, dealing) {
   if (!S || !cardEls.length) return;
   const g = layoutGeo();
   positions = {};
-  const setCard = (c, x, y, z, faceUp, rot) => {
+  const setCard = (c, x, y, z, faceUp, rot, tilt) => {
     const el = cardEls[c];
     el.style.visibility = '';
     if (instant) el.classList.add('nofx');
-    place(el, x, y, z, faceUp ? sprName(c) : 'back', !instant && !dealing, rot);
+    place(el, x, y, z, faceUp ? sprName(c) : 'back', !instant && !dealing, rot, tilt);
     positions[c] = { x, y };
   };
   // slots
@@ -537,7 +558,7 @@ function render(instant, dealing) {
   w.forEach((c, k) => {
     const p = Math.max(0, k - (w.length - nf));   // 0..nf-1; buried cards sit under the first fanned one
     const x = settings.lefty ? g.wasteX + p * 13 : g.wasteX - (nf - 1 - p) * 13;
-    setCard(c, x, g.topY, 10 + k, true);
+    setCard(c, x, g.topY, 10 + k, true, false, wasteTilt(c));
   });
   // tableau with compression to fit the screen
   S.tab.forEach((t, i) => {
@@ -645,9 +666,7 @@ function nudge(cards) {
 }
 
 // ---------- dialog ----------
-// bare: just the buttons floating over the board, like the original's New Game / Cancel
-function dialog(title, text, btns, bare) {
-  $('#dialog').classList.toggle('bare', !!bare);
+function dialog(title, text, btns) {
   $('#dlg-title').textContent = title; $('#dlg-text').textContent = text;
   const wrap = $('#dlg-btns'); wrap.innerHTML = '';
   btns.forEach(b => { const el = document.createElement('button'); el.className = 'imgbtn ' + (b.ok ? 'ok' : 'wide'); el.dataset.img = b.img; wrap.appendChild(el); wireImgBtn(el, b.tap); });
@@ -685,11 +704,11 @@ function wire() {
     const fresh = !S || S.won;
     show('game', true, () => { if (fresh) deal(); checkAutoFinish(); });
   });
-  wireImgBtn($('#mi-settings'), () => show('settings'));
-  wireImgBtn($('#mi-stats'), () => show('stats'));
-  wireImgBtn($('#mi-help'), () => show('help'));
-  $('#mi-info').addEventListener('click', () => show('info'));
-  $$('.back').forEach(b => wireImgBtn(b, () => show('menu')));
+  wireImgBtn($('#mi-settings'), () => show('settings', true));
+  wireImgBtn($('#mi-stats'), () => show('stats', true));
+  wireImgBtn($('#mi-help'), () => show('help', true));
+  $('#mi-info').addEventListener('click', () => show('info', true));
+  $$('.back').forEach(b => wireImgBtn(b, () => show('menu', true)));
   $$('[data-flavor]').forEach(b => b.addEventListener('click', () => { settings.flavor = b.dataset.flavor; saveSettings(); applyTheme(); renderSettings(); }));
   $$('[data-mode]').forEach(b => b.addEventListener('click', () => {
     settings.mode = +b.dataset.mode; saveSettings();
@@ -706,9 +725,9 @@ function wire() {
   $('#btn-undo').addEventListener('click', () => { if (!finishing && !dealing()) undo(); });
   $('#btn-deal').addEventListener('click', () => {
     if (finishing || dealing()) return;
-    if (S && S.started && !S.won) dialog('', '', [
+    if (S && S.started && !S.won) dialog('New game?', 'Deal a new hand? This one will count as a loss.', [
       { img: 'newgame', wide: true, tap: () => { closeDialog(); stats[S.mode].streak = 0; LS.set('stats', stats); deal(); } },
-      { img: 'cancel', wide: true, tap: closeDialog }], true);
+      { img: 'cancel', wide: true, tap: closeDialog }]);
     else deal();
   });
   wireImgBtn($('#btn-autofinish'), runAutoFinish);
@@ -745,7 +764,7 @@ const Stars = (() => {
   function frame(t) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
-    const scr = $('#' + current); if (!scr || (current !== 'menu' && current !== 'game')) return;
+    const scr = $('#' + current); if (!scr || !scr.querySelector('.stars')) return;
     ang += dt * 0.05 * Math.sin(t / 23000);                 // direction wanders slowly around the screen
     const dx = Math.cos(ang), dy = Math.sin(ang);
     // ease the raw sensor reading (removes jitter), then ease the speed toward its target
@@ -778,7 +797,7 @@ const Stars = (() => {
 // Android back button hook (called from the native wrapper); returns true if handled
 window.androidBack = function () {
   if (!$('#dialog').classList.contains('hidden')) { closeDialog(); return true; }
-  if (current !== 'menu') { stopFx(); show('menu', current === 'game'); return true; }
+  if (current !== 'menu') { stopFx(); show('menu', true); return true; }
   return false;
 };
 
