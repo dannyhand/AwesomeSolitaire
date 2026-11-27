@@ -87,6 +87,7 @@ function applyTheme() {
   const sheet = `url(${IMG(`cards-${f}.png`)})`;
   app.style.setProperty('--sheet', sheet);
   app.classList.toggle('hd', !!settings.hires);
+  ['awesome', 'mundane', 'lofi'].forEach(n => app.classList.toggle('flavor-' + n, n === f));
   $$('.face, .slot').forEach(el => el.style.backgroundImage = el.classList.contains('empty-col') ? 'none' : sheet);
   $('.game-bg').style.backgroundImage = `url(${IMG(`bg-${f}.jpg`)})`;
   $$('img').forEach(im => { const n = (im.getAttribute('src') || '').replace(/^img\/(hd\/)?/, ''); if (n) im.src = IMG(n); });
@@ -513,17 +514,21 @@ function place(el, x, y, z, face, animateFlip, rot, tilt) {
   else if (!target._flipping) { target.style.backgroundPosition = pos; if (el.face) el.face.classList.toggle('rot', !!rot); }
   else { target._target = pos; target._rotTarget = !!rot; }
 }
-// two-half flip: rotate edge-on showing the old side, swap art, rotate back showing the new side
+// two-half flip: rotate edge-on showing the old side, swap art, rotate back showing the new side.
+// Cards that are upside down (face-down in the columns, navy end up) flip over their top edge like the
+// original, so they land the right way up; others (deck -> waste) turn sideways.
 function flipCard(face, pos, rot) {
   face._target = pos; face._rotTarget = !!rot;
   if (face._flipping) return;
   face._flipping = true;
-  const r0 = face.classList.contains('rot') ? 'rotate(180deg) ' : '';
-  const a = face.animate([{ transform: r0 + 'rotateY(0deg) scale(1)' }, { transform: r0 + 'rotateY(90deg) scale(1.08)' }], { duration: 120, easing: 'ease-in' });
+  const wasRot = face.classList.contains('rot');
+  const axis = wasRot !== !!rot ? 'rotateX' : 'rotateY';
+  const r0 = wasRot ? 'rotate(180deg) ' : '';
+  const a = face.animate([{ transform: r0 + axis + '(0deg) scale(1)' }, { transform: r0 + axis + '(90deg) scale(1.08)' }], { duration: 120, easing: 'ease-in' });
   a.onfinish = () => {
     face.style.backgroundPosition = face._target; face.classList.toggle('rot', face._rotTarget);
     const r1 = face._rotTarget ? 'rotate(180deg) ' : '';
-    const b = face.animate([{ transform: r1 + 'rotateY(-90deg) scale(1.08)' }, { transform: r1 + 'rotateY(0deg) scale(1)' }], { duration: 130, easing: 'ease-out' });
+    const b = face.animate([{ transform: r1 + axis + '(-90deg) scale(1.08)' }, { transform: r1 + axis + '(0deg) scale(1)' }], { duration: 130, easing: 'ease-out' });
     b.onfinish = () => { face._flipping = false; face.style.backgroundPosition = face._target; face.classList.toggle('rot', face._rotTarget); };
   };
 }

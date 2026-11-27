@@ -125,3 +125,5 @@ img { -webkit-user-drag: none; user-drag: none; }
 #settings .stars { z-index: 0; }
 #settings .stage { z-index: 1; }
 #settings.panel::after { z-index: 2; }
+/* Mundane is a plain leather table: no stars in the game */
+#app.flavor-mundane #game .stars { display: none; }
