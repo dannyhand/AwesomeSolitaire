@@ -16,6 +16,13 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.JavascriptInterface;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import org.json.JSONObject;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 
@@ -54,6 +61,7 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
         });
         web.addJavascriptInterface(new Haptics(this), "AndroidHaptics");
+        web.addJavascriptInterface(new Files(), "AndroidFiles");
         setContentView(web);
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl("https://appassets.androidplatform.net/assets/www/index.html");
@@ -88,6 +96,56 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.androidBack && window.androidBack()", result -> {
             if (!"true".equals(result)) finish();
         });
+    }
+
+    // ---------- stats backup / restore through the system file picker ----------
+    private static final int REQ_SAVE = 41, REQ_OPEN = 42;
+    private String pendingSave = null;
+
+    class Files {
+        @JavascriptInterface
+        public void save(String name, String text) {
+            runOnUiThread(() -> {
+                pendingSave = text;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
+                startActivityForResult(i, REQ_SAVE);
+            });
+        }
+        @JavascriptInterface
+        public void open() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"});
+                startActivityForResult(i, REQ_OPEN);
+            });
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        Uri uri = (res == RESULT_OK && data != null) ? data.getData() : null;
+        if (req == REQ_SAVE) {
+            boolean ok = false;
+            if (uri != null && pendingSave != null) {
+                try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
+                    os.write(pendingSave.getBytes(StandardCharsets.UTF_8)); ok = true;
+                } catch (Exception ignored) { }
+            }
+            pendingSave = null;
+            web.evaluateJavascript("window.onBackupSaved && window.onBackupSaved(" + ok + ")", null);
+        } else if (req == REQ_OPEN && uri != null) {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
+                while ((n = is.read(buf)) > 0 && bo.size() < 4_000_000) bo.write(buf, 0, n);
+                String text = bo.toString("UTF-8");
+                web.evaluateJavascript("window.onBackupPicked && window.onBackupPicked(" + JSONObject.quote(text) + ")", null);
+            } catch (Exception e) {
+                web.evaluateJavascript("window.onBackupPicked && window.onBackupPicked('')", null);
+            }
+        }
     }
 
     /** Haptics bridge for the game: pattern("0,12,40,12", "0,90,0,120") = waveform timings (ms) and strengths (0-255). */

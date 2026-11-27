@@ -75,7 +75,7 @@ img { -webkit-user-drag: none; user-drag: none; }
 /* ===== GAME ===== */
 .game-bg { position: absolute; inset: 0; background-repeat: no-repeat; background-color: #000; }
 #game .stars { z-index: 0; }
-#board { z-index: 1; position: absolute; left: 50%; top: 0; width: calc(320 * var(--u)); height: 100%; transform: translateX(-50%); }
+#board { z-index: 1; position: absolute; left: 50%; top: 0; width: calc(var(--bw, 320) * var(--u)); height: 100%; transform: translateX(-50%); }
 .card, .slot { position: absolute; left: 0; top: 0; width: calc(44 * var(--u)); height: calc(64 * var(--u)); border-radius: calc(3 * var(--u)); will-change: transform; }
 .slot, .face { background-repeat: no-repeat; background-size: calc(512 * var(--u)) calc(512 * var(--u)); }
 .face { position: absolute; inset: 0; border-radius: inherit; backface-visibility: hidden; }
@@ -125,9 +125,10 @@ img { -webkit-user-drag: none; user-drag: none; }
 
 .screen { backface-visibility: hidden; }
 /* star layers in Settings sit between the background and the frame */
-#settings .stars { z-index: 0; }
-#settings .stage { z-index: 1; }
-#settings.panel::after { z-index: 2; }
+/* drifting star layers on the panels sit between the background and the frame */
+.panel .stars { z-index: 0; }
+.panel .stage { z-index: 1; }
+.panel::after { z-index: 2; }
 /* Mundane is a plain leather table: no stars in the game */
 #app.flavor-mundane #game .stars { display: none; }
 /* while x2 is active the badge sits in a soft, colour-shifting glow */
@@ -146,9 +147,14 @@ img { -webkit-user-drag: none; user-drag: none; }
 .baricon.txt { font-size: calc(16 * var(--u)); color: #eaffcf; padding: calc(6 * var(--u)) calc(4 * var(--u)); }
 #dailytag { position: absolute; left: 0; right: 0; bottom: calc(44 * var(--u)); text-align: center; font-size: calc(11 * var(--u)); color: #eaffcf; opacity: .75; z-index: 900; pointer-events: none; }
 .slot.hint { animation: hint .5s ease-in-out 2; }
-#settings .stage { overflow-y: auto; touch-action: pan-y; }
+#settings .stage, #stats .stage { overflow-y: auto; touch-action: pan-y; }
 #score-wrap { width: calc(112 * var(--u)); }
 /* per-screen title sizes, matched to the original art's letter heights */
 #settings .title { --title-size: 46; }
 #stats .title, #help .title, #info .title { --title-size: 58.5; }
 .label { --label-size: 18; letter-spacing: -.01em; }
+.backup-row { display: flex; gap: calc(8 * var(--u)); margin-top: calc(10 * var(--u)); }
+.backup-row .txtbtn { width: calc(110 * var(--u)); height: calc(38 * var(--u)); font-size: calc(15 * var(--u)); }
+/* landscape: the menus stay a centred portrait column, the board gets its own wider layout */
+#app.land .panel .stage { padding-top: calc(54 * var(--u)); }
+#stats .stage { padding-bottom: calc(44 * var(--u)); }

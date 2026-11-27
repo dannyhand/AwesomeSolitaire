@@ -31,13 +31,19 @@ let stats = LS.get('stats', null) || { 1: blankStats(), 3: blankStats() };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const app = $('#app'), board = $('#board');
-let U = 1, H = 480;
-
+// U = CSS px per logical point for the game board; menus/panels use their own scale (Um), set as --u on #app.
+// Landscape (phones turned sideways, tablets): a wider board with foundations and the deck in side columns.
+let U = 1, H = 480, LAND = false;
+const BW_PORTRAIT = 320, BW_LAND = 484;
 function sizeUp() {
-  U = Math.min(innerWidth / 320, innerHeight / 480);
+  LAND = innerWidth > innerHeight * 1.15;
+  const Um = Math.min(innerWidth / 320, innerHeight / 480);
+  U = LAND ? Math.min(innerWidth / BW_LAND, innerHeight / 320) : Um;
   H = innerHeight / U;
-  app.style.setProperty('--u', U + 'px');
-  app.style.setProperty('--mt', Math.max(0, (H - 360) / 2 - 10));
+  app.style.setProperty('--u', Um + 'px');
+  app.style.setProperty('--mt', Math.max(0, (innerHeight / Um - 360) / 2 - 10));
+  const gs = $('#game').style; gs.setProperty('--u', U + 'px'); gs.setProperty('--bw', LAND ? BW_LAND : BW_PORTRAIT);
+  app.classList.toggle('land', LAND);
   // game background: the original shows the 1024x960 texture at twice the screen width, anchored to the
   // bottom-left (about 48 texels in). Taller screens scale it up just enough to still fill the height.
   const bw = Math.max(2 * innerWidth, innerHeight * 1024 / 960 + 0.06 * innerWidth);
@@ -570,12 +576,12 @@ function cascade(done) {
   const end = () => { if (finished) return; finished = true; stopFx(); render(true); done && done(); };
   cv.onclick = end;
   ctx.clearRect(0, 0, cv.width, cv.height);
-  const left = (innerWidth - 320 * U) / 2 * dpr;
+  const left = (innerWidth - geo.BW * U) / 2 * dpr;
   function launch() {
     const q = queue.shift(); if (!q) return null;
     const el = cardEls[q.c]; el.style.visibility = 'hidden';
-    const fx = geo.foundX[q.f];
-    return { c: q.c, x: left + fx * sc, y: geo.topY * sc, vx: (Math.random() < .5 ? -1 : 1) * (2 + Math.random() * 5) * dpr, vy: -Math.random() * 6 * dpr };
+    const fp = geo.foundP[q.f];
+    return { c: q.c, x: left + fp.x * sc, y: fp.y * sc, vx: (Math.random() < .5 ? -1 : 1) * (2 + Math.random() * 5) * dpr, vy: -Math.random() * 6 * dpr };
   }
   function step() {
     frame++;
@@ -611,16 +617,23 @@ function makeEls() {
   for (let t = 0; t < 7; t++) mk('t' + t, 'empty-col');
 }
 
+// Board geometry in logical points: foundP[f], stockP, waste(p, n) for the p-th of n fanned waste cards,
+// tabX(i), tabY, bottom (lowest a column may reach), BW (board width)
 function layoutGeo() {
+  const lefty = settings.lefty, bottom = H - 46;
+  if (LAND) {
+    // foundations in a 2x2 block on one side, deck with the waste fanned downward on the other
+    const topY = 8, side = 3 + 92 + 12, R = BW_LAND - 3 - 92;
+    const fx = lefty ? R : 3, sx = lefty ? 3 : BW_LAND - 3 - CW;
+    return { BW: BW_LAND, topY, tabY: topY, bottom, tabX: i => side + i * 45,
+      foundP: [0, 1, 2, 3].map(f => ({ x: fx + (f % 2) * 48, y: topY + Math.floor(f / 2) * (CH + 8) })),
+      stockP: { x: sx, y: topY }, waste: (p, n) => ({ x: sx, y: topY + CH + 10 + p * 16 }) };
+  }
   const topY = 8 + Math.min(28, Math.max(0, (H - 480) * 0.12));
-  const tabY = topY + CH + 12;
-  const lefty = settings.lefty;
-  const foundX = lefty ? [3, 4, 5, 6].map(colX) : [0, 1, 2, 3].map(colX);
-  const stockX = lefty ? colX(0) : colX(6);
-  const wasteX = lefty ? colX(1) : colX(5);
-  const fanDir = lefty ? 1 : -1;
-  const bottom = H - 46;
-  return { topY, tabY, foundX, stockX, wasteX, fanDir, bottom };
+  return { BW: BW_PORTRAIT, topY, tabY: topY + CH + 12, bottom, tabX: colX,
+    foundP: (lefty ? [3, 4, 5, 6] : [0, 1, 2, 3]).map(i => ({ x: colX(i), y: topY })),
+    stockP: { x: colX(lefty ? 0 : 6), y: topY },
+    waste: (p, n) => ({ x: lefty ? colX(1) + p * 13 : colX(5) - (n - 1 - p) * 13, y: topY }) };
 }
 
 const px = v => (v * U).toFixed(2) + 'px';
@@ -676,20 +689,20 @@ function render(instant, dealing) {
     positions[c] = { x, y };
   };
   // slots
-  for (let f = 0; f < 4; f++) place(slotEls['f' + f], g.foundX[f], g.topY, 0, 'ph_' + ['ad', 'ah', 'as', 'ac'][f]);
-  place(slotEls.stock, g.stockX, g.topY, 0, 'deckholder');
+  for (let f = 0; f < 4; f++) place(slotEls['f' + f], g.foundP[f].x, g.foundP[f].y, 0, 'ph_' + ['ad', 'ah', 'as', 'ac'][f]);
+  place(slotEls.stock, g.stockP.x, g.stockP.y, 0, 'deckholder');
   slotEls.stock.style.opacity = S.waste.length || S.stock.length ? 1 : .35;
-  for (let t = 0; t < 7; t++) place(slotEls['t' + t], colX(t), g.tabY, 0);
+  for (let t = 0; t < 7; t++) place(slotEls['t' + t], g.tabX(t), g.tabY, 0);
   // foundations
-  S.found.forEach((p, f) => p.forEach((c, k) => setCard(c, g.foundX[f], g.topY, 10 + k, true)));
+  S.found.forEach((p, f) => p.forEach((c, k) => setCard(c, g.foundP[f].x, g.foundP[f].y, 10 + k, true)));
   // stock
-  S.stock.forEach((c, k) => setCard(c, g.stockX, g.topY, 10 + k, false));
+  S.stock.forEach((c, k) => setCard(c, g.stockP.x, g.stockP.y, 10 + k, false));
   // waste (fan the last `fan` cards in draw-3)
   const w = S.waste, nf = S.mode === 3 ? Math.min(Math.max(S.fan, 1), 3, w.length) : 1;
   w.forEach((c, k) => {
     const p = Math.max(0, k - (w.length - nf));   // 0..nf-1; buried cards sit under the first fanned one
-    const x = settings.lefty ? g.wasteX + p * 13 : g.wasteX - (nf - 1 - p) * 13;
-    setCard(c, x, g.topY, 10 + k, true, false, wasteTilt(c));
+    const wp = g.waste(p, nf);
+    setCard(c, wp.x, wp.y, 10 + k, true, false, wasteTilt(c));
   });
   // tableau with compression to fit the screen
   S.tab.forEach((t, i) => {
@@ -702,7 +715,7 @@ function render(instant, dealing) {
     let y = g.tabY;
     t.forEach((c, k) => {
       const up = S.up[c] && !dealing;            // while dealing, the top cards land face-down and flip after
-      setCard(c, colX(i), y, 100 + k, up, !up); y += S.up[c] ? upo : dn;
+      setCard(c, g.tabX(i), y, 100 + k, up, !up); y += S.up[c] ? upo : dn;
     });
   });
   if (dealing) {
@@ -710,13 +723,13 @@ function render(instant, dealing) {
     // columns, then the top card of each column flips face-up from left to right
     const STEP = 34, FLY = 380, order = [];
     for (let r = 0; r < 7; r++) for (let j = r; j < 7; j++) order.push(S.tab[j][r]);
-    const from = `translate3d(${px(g.stockX)},${px(g.topY)},0)`;
+    const from = `translate3d(${px(g.stockP.x)},${px(g.stockP.y)},0)`;
     const landed = order.length * STEP + FLY;
     dealBusyUntil = performance.now() + landed + 7 * 90 + 300;
     cardEls.forEach(el => { el.getAnimations().forEach(a => a.cancel()); el.classList.add('nofx'); });
     order.forEach((c, i) => {
       const el = cardEls[c], p = positions[c], to = el.style.transform;
-      const mid = `translate3d(${px(g.stockX + (p.x - g.stockX) * .55)},${px(g.topY + (p.y - g.topY) * .25 - 10)},0) rotate(${-8 + Math.random() * 6}deg)`;
+      const mid = `translate3d(${px(g.stockP.x + (p.x - g.stockP.x) * .55)},${px(g.stockP.y + (p.y - g.stockP.y) * .25 - 10)},0) rotate(${-8 + Math.random() * 6}deg)`;
       el.animate([{ transform: from }, { transform: mid, offset: .5 }, { transform: to }],
                  { duration: FLY, delay: i * STEP, easing: 'cubic-bezier(.3,.55,.35,1)', fill: 'backwards' });
       if (i % 3 === 0) setTimeout(() => sfx('place', { gain: .35, vary: .15, throttle: .08 }), i * STEP + FLY * .4);
@@ -747,7 +760,7 @@ board.addEventListener('pointerdown', e => {
   const lx = (e.clientX - r.left) / U, ly = (e.clientY - r.top) / U;
   const g = layoutGeo();
   // stock area (including empty deck holder)
-  if (lx >= g.stockX && lx <= g.stockX + CW && ly >= g.topY && ly <= g.topY + CH) { tapStock(); return; }
+  if (lx >= g.stockP.x && lx <= g.stockP.x + CW && ly >= g.stockP.y && ly <= g.stockP.y + CH) { tapStock(); return; }
   const el = e.target.closest('.card'); if (!el) return;
   const c = +el.dataset.c; const src = locate(c);
   if (src.pile === 'stock') { tapStock(); return; }
@@ -779,8 +792,8 @@ function endDrag(e) {
   const g = layoutGeo();
   const cx = d.base[0].x + d.dx, cy = d.base[0].y + d.dy;
   const cands = [];
-  for (let f = 0; f < 4; f++) cands.push({ dst: { pile: 'found', i: f }, x: g.foundX[f], y: g.topY, h: CH });
-  for (let t = 0; t < 7; t++) { const tt = S.tab[t]; const ly = tt.length ? positions[top(tt)].y : g.tabY; cands.push({ dst: { pile: 'tab', i: t }, x: colX(t), y: ly, h: CH }); }
+  for (let f = 0; f < 4; f++) cands.push({ dst: { pile: 'found', i: f }, x: g.foundP[f].x, y: g.foundP[f].y, h: CH });
+  for (let t = 0; t < 7; t++) { const tt = S.tab[t]; const ly = tt.length ? positions[top(tt)].y : g.tabY; cands.push({ dst: { pile: 'tab', i: t }, x: g.tabX(t), y: ly, h: CH }); }
   let best = null, bestA = 0;
   for (const k of cands) {
     const ox = Math.max(0, Math.min(cx + CW, k.x + CW) - Math.max(cx, k.x));
@@ -894,6 +907,50 @@ function renderHelp() {
     .map(l => /:$/.test(l) && l.length < 40 ? `<h3>${esc(l.slice(0, -1))}</h3>` : `<p>${esc(l)}</p>`).join('');
 }
 
+// ---------- backup / restore ----------
+// A small JSON file with stats, settings, the game in progress and cached daily deals. On Android it goes
+// through the system file picker (AndroidFiles bridge in MainActivity); in a browser, download / file input.
+function backupData() {
+  const daily = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('aws.daily.')) daily[k.slice(4)] = LS.get(k.slice(4)); } } catch (e) {}
+  return { app: 'awesome-solitaire', version: 1, exported: new Date().toISOString(), stats, settings, game: S, daily };
+}
+function backupNote(t) { $('#backup-note').textContent = t; }
+function exportBackup() {
+  const text = JSON.stringify(backupData(), null, 1), name = `awesome-solitaire-backup-${todayStr()}.json`;
+  if (window.AndroidFiles) { window.AndroidFiles.save(name, text); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  backupNote('Backup saved to your downloads.');
+}
+window.onBackupSaved = ok => backupNote(ok ? 'Backup saved.' : 'Backup not saved.');
+function importBackup() {
+  if (window.AndroidFiles) { window.AndroidFiles.open(); return; }
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = () => { const f = inp.files[0]; if (f) f.text().then(window.onBackupPicked); };
+  inp.click();
+}
+window.onBackupPicked = text => {
+  if (text == null) return;
+  let d = null; try { d = JSON.parse(text); } catch (e) {}
+  if (!d || d.app !== 'awesome-solitaire' || !d.stats || !d.stats[1] || !d.stats[3]) { backupNote("That file isn't an Awesome Solitaire backup."); return; }
+  const when = d.exported ? new Date(d.exported).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : 'an earlier date';
+  dialog('Restore backup?', `Replace your stats, settings and saved game with the backup from ${when}?`, [
+    { text: 'Restore', tap: () => { closeDialog(); restoreBackup(d); } },
+    { img: 'cancel', wide: true, tap: closeDialog }]);
+};
+function restoreBackup(d) {
+  stats = Object.assign({ 1: blankStats(), 3: blankStats(), daily: {} }, d.stats);
+  [1, 3].forEach(m => stats[m] = Object.assign(blankStats(), stats[m]));
+  LS.set('stats', stats);
+  if (d.settings) { Object.assign(settings, d.settings); saveSettings(); }
+  if (window.Sfx) Sfx.enabled = settings.sound; if (window.Haptic) Haptic.enabled = settings.haptics;
+  Object.entries(d.daily || {}).forEach(([k, v]) => LS.set(k, v));
+  if (d.game && d.game.tab && d.game.found) { S = d.game; undoStack = []; save(); setMult(S.mult || 1); updateHud(true); updateDailyTag(); }
+  applyTheme(); sizeUp(); renderStats(); renderSettings();
+  backupNote('Backup restored.');
+}
+
 // ---------- wiring ----------
 function wire() {
   wireImgBtn($('#mi-play'), () => {
@@ -919,6 +976,8 @@ function wire() {
   $('#opt-haptics').addEventListener('change', e => { settings.haptics = Haptic.enabled = e.target.checked; saveSettings(); buzz('place'); });
   $('#opt-winnable').addEventListener('change', e => { settings.winnable = e.target.checked; saveSettings(); if (e.target.checked) prefetchWinnable(settings.mode); });
   $('#btn-hint').addEventListener('click', showHint);
+  wireImgBtn($('#backup-stats'), exportBackup);
+  wireImgBtn($('#restore-stats'), importBackup);
   wireImgBtn($('#reset-stats'), () => dialog('Reset stats?', 'This clears your Draw 1 and Draw 3 statistics.', [
     { img: 'reset-button', wide: true, tap: () => { stats = { 1: blankStats(), 3: blankStats(), daily: {} }; LS.set('stats', stats); closeDialog(); renderStats(); } },
     { img: 'cancel', wide: true, tap: closeDialog }]));
