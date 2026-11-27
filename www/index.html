@@ -10,6 +10,9 @@
 <body>
 <div id="app">
 
+  <!-- ===== SPLASH (the original's AWESOME card) ===== -->
+  <section id="splash" class="screen"><img src="img/Default.png" alt="Awesome Solitaire"></section>
+
   <!-- ===== MENU ===== -->
   <section id="menu" class="screen">
     <div class="menu-bg"></div>
@@ -49,6 +52,9 @@
       <label class="toggle"><input type="checkbox" id="opt-autofinish"> <span>Auto-finish automatically</span></label>
       <label class="toggle"><input type="checkbox" id="opt-lefty"> <span>Deck on the left</span></label>
       <label class="toggle"><input type="checkbox" id="opt-hires"> <span>High-resolution art</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-winnable"> <span>Winnable deals only</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-sound"> <span>Sound effects</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-haptics"> <span>Haptics</span></label>
     </div>
   </section>
 
@@ -90,10 +96,12 @@
     <div id="board"></div>
     <div id="bar">
       <div id="score-wrap"><img id="x2" class="hidden" src="img/x2badge.png" alt="x2"><span id="score" class="zero">$ 0</span></div>
+      <button id="btn-hint" class="baricon txt">hint</button>
       <button id="btn-undo" class="baricon"><img src="img/game-undo.png" alt="Undo"></button>
       <button id="btn-deal" class="baricon"><img src="img/game-deal.png" alt="Deal"></button>
       <button id="btn-menu" class="baricon"><img src="img/game-menu.png" alt="Menu"></button>
     </div>
+    <div id="dailytag" class="hidden"></div>
     <div id="callout"><div class="flare"></div><div class="ctext"></div></div>
     <canvas id="sparks"></canvas>
     <button id="btn-autofinish" class="imgbtn wide hidden" data-img="autofinish-off" data-img-on="autofinish-on"></button>
@@ -112,6 +120,8 @@
 </div>
 <script src="help.js"></script>
 <script src="hdlist.js"></script>
+<script src="solver.js"></script>
+<script src="sound.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

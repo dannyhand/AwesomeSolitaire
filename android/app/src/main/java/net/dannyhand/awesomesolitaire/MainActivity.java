@@ -14,6 +14,10 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.JavascriptInterface;
+import android.content.Context;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 
 import androidx.webkit.WebViewAssetLoader;
 
@@ -49,6 +53,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
         });
+        web.addJavascriptInterface(new Haptics(this), "AndroidHaptics");
         setContentView(web);
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl("https://appassets.androidplatform.net/assets/www/index.html");
@@ -83,6 +88,26 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.androidBack && window.androidBack()", result -> {
             if (!"true".equals(result)) finish();
         });
+    }
+
+    /** Haptics bridge for the game: pattern("0,12,40,12", "0,90,0,120") = waveform timings (ms) and strengths (0-255). */
+    static class Haptics {
+        private final Vibrator vib;
+        Haptics(Context c) { vib = (Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE); }
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public void pattern(String timings, String amps) {
+            if (vib == null || !vib.hasVibrator()) return;
+            try {
+                String[] t = timings.split(","), a = amps.split(",");
+                long[] tl = new long[t.length]; int[] al = new int[t.length];
+                for (int i = 0; i < t.length; i++) { tl[i] = Long.parseLong(t[i].trim()); al[i] = i < a.length ? Integer.parseInt(a[i].trim()) : 0; }
+                if (Build.VERSION.SDK_INT >= 26) {
+                    if (vib.hasAmplitudeControl()) vib.vibrate(VibrationEffect.createWaveform(tl, al, -1));
+                    else vib.vibrate(VibrationEffect.createWaveform(tl, -1));
+                } else vib.vibrate(tl, -1);
+            } catch (Exception ignored) { }
+        }
     }
 
     @Override protected void onPause() { super.onPause(); web.onPause(); }

@@ -18,7 +18,9 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('aws.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('aws.' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const settings = Object.assign({ flavor: 'awesome', mode: 1, autofinish: false, lefty: false, hires: true }, LS.get('settings', {}));
+const settings = Object.assign({ flavor: 'awesome', mode: 1, autofinish: false, lefty: false, hires: true, sound: true, haptics: true, winnable: false }, LS.get('settings', {}));
+window.Sfx && (Sfx.enabled = settings.sound); window.Haptic && (Haptic.enabled = settings.haptics);
+const sfx = (n, o) => window.Sfx && Sfx.play(n, o), buzz = k => window.Haptic && Haptic.buzz(k);
 const HD = new Set(window.HD_FILES || []);
 const IMG = f => (settings.hires && HD.has(f) ? 'img/hd/' : 'img/') + f;
 const saveSettings = () => LS.set('settings', settings);
@@ -53,7 +55,7 @@ function wireImgBtn(el, onTap) {
   el.addEventListener('pointerdown', () => { if (base) setBtnImg(el, on); });
   const up = () => { if (base) setBtnImg(el, base); };
   el.addEventListener('pointerup', up); el.addEventListener('pointerleave', up); el.addEventListener('pointercancel', up);
-  el.addEventListener('click', onTap);
+  el.addEventListener('click', e => { sfx('tap'); buzz('tap'); onTap(e); });
 }
 
 // ---------- screens ----------
@@ -114,17 +116,78 @@ function newDeck() {
   return d;
 }
 
-function deal() {
+// ---------- solver (Web Worker): winnable deals, the daily deal, and hints ----------
+const Solver = (() => {
+  let worker = null, seq = 0; const pending = {};
+  const ops = K => ({
+    winnable: ([mode, budget]) => { for (let n = 0; n < 400; n++) {
+      const d = K.seededDeck(crypto.getRandomValues(new Uint32Array(1))[0]); if (K.solveDeck(d, mode, budget)) return d; } return null; },
+    daily: ([date, mode, budget]) => K.dailyDeck(date, mode, budget),
+    hint: ([g, budget]) => K.solve(g, budget, true) || null,
+  });
+  function get() {
+    if (worker !== null) return worker;
+    try {
+      const src = `${KSolverFactory.toString()}\nconst K = KSolverFactory(self);\nconst ops = (${ops.toString()})(K);\n` +
+        `onmessage = e => { let r = null; try { r = ops[e.data.op](e.data.args); } catch (err) {} postMessage({ id: e.data.id, r }); };`;
+      worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      worker.onmessage = e => { const f = pending[e.data.id]; delete pending[e.data.id]; f && f(e.data.r); };
+      worker.onerror = () => { worker = false; };
+    } catch (e) { worker = false; }
+    return worker;
+  }
+  function run(op, args) {
+    return new Promise(res => {
+      const w = get();
+      if (!w) { setTimeout(() => { let r = null; try { r = ops(window.KSolver)[op](args); } catch (e) {} res(r); }, 0); return; }
+      const id = ++seq; pending[id] = res; w.postMessage({ id, op, args });
+    });
+  }
+  return { run };
+})();
+const WIN_BUDGET = 60000, DAILY_BUDGET = 100000, HINT_BUDGET = 40000;
+const prefetch = {};
+function prefetchWinnable(mode) { if (!prefetch[mode]) prefetch[mode] = Solver.run('winnable', [mode, WIN_BUDGET]); }
+async function takeWinnable(mode) {
+  prefetchWinnable(mode);
+  const d = await prefetch[mode]; prefetch[mode] = null; prefetchWinnable(mode);   // have the next one ready
+  return d;
+}
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+async function dailyDeck(date, mode) {
+  const key = `daily.${date}.d${mode}`, cached = LS.get(key, null);
+  if (cached) return cached;
+  const r = await Solver.run('daily', [date, mode, DAILY_BUDGET]);
+  if (r) LS.set(key, r.deck);
+  return r && r.deck;
+}
+let dealPending = false;
+// kind: 'new' (random, or proven-winnable if that setting is on), 'restart' (same shuffle), 'daily'
+async function newGame(kind) {
+  if (dealPending) return; dealPending = true;
+  let deck = null, daily = null, mode = settings.mode;
+  const slow = setTimeout(() => callout('Shuffling…'), 450);
+  try {
+    if (kind === 'restart' && S && S.deck) { deck = S.deck.slice(); daily = S.daily || null; mode = S.mode; }
+    else if (kind === 'daily') { daily = todayStr(); deck = await dailyDeck(daily, mode); if (!deck) daily = null; }
+    else if (settings.winnable) deck = await takeWinnable(mode);
+  } finally { clearTimeout(slow); dealPending = false; }
+  deal(deck, daily, mode);
+}
+
+function deal(deckIn, daily, mode) {
   stopFx();
-  const deck = newDeck();
+  const deck = deckIn ? deckIn.slice() : newDeck();
   S = { stock: [], waste: [], found: [[], [], [], []], tab: [[], [], [], [], [], [], []], up: Array(52).fill(false),
-        fan: 0, moves: 0, time: 0, score: 0, run: 0, runsHit: 0, mult: 1, x2Runs: 0, earned: {}, seed: Math.floor(Math.random() * 1e9), mode: settings.mode, started: false, won: false };
+        fan: 0, moves: 0, time: 0, score: 0, run: 0, runsHit: 0, mult: 1, x2Runs: 0, earned: {}, seed: Math.floor(Math.random() * 1e9),
+        mode: mode || settings.mode, started: false, won: false, deck: deck.slice(), daily: daily || null };
   for (let i = 0; i < 7; i++) for (let j = i; j < 7; j++) S.tab[j].push(deck.pop());
   for (let i = 0; i < 7; i++) S.up[S.tab[i][S.tab[i].length - 1]] = true;
   S.stock = deck;
   undoStack = [];
   setMult(1); shownScore = 0; calloutQ.length = 0;
-  save(); render(false, true); updateHud(true);
+  save(); render(false, true); updateHud(true); updateDailyTag();
+  if (settings.winnable) prefetchWinnable(S.mode);
 }
 
 const snap = () => JSON.stringify(S);
@@ -210,6 +273,9 @@ function callout(text) { calloutQ.push(text); if (!calloutBusy) nextCallout(); }
 function nextCallout() {
   const text = calloutQ.shift(); if (text == null) { calloutBusy = false; return; }
   calloutBusy = true;
+  const n = parseInt(text, 10);
+  if (text === 'Hot Streak!') { sfx('hot'); buzz('hot'); }
+  else if (text !== 'Shuffling…' && text !== 'No moves left') { sfx('chime', { level: n || 3, vary: 0 }); buzz('streak'); }
   const box = $('#callout'), fl = box.querySelector('.flare'), tx = box.querySelector('.ctext');
   tx.textContent = text;
   fl.getAnimations().forEach(a => a.cancel()); tx.getAnimations().forEach(a => a.cancel());
@@ -317,6 +383,7 @@ setInterval(() => {
 // a card that's just been turned face-up gets a little glint: sparkles twinkle over its face, then float up and out
 function flipGlint(c) {
   const p = positions[c]; if (!p) return;
+  sfx('glint', { delay: .3, gain: .55 });
   const r = board.getBoundingClientRect();
   spawnSparks(r.left + (p.x + CW / 2) * U, r.top + (p.y + CH * .45) * U, { n: 15, sx: CW * .75 * U, sy: CH * .55 * U, speed: [6, 26],
     dir: -Math.PI / 3, fan: 2.4, life: [1.1, 1.8], size: [10, 19], colors: [[110, 175, 255], [80, 150, 255], [170, 210, 255]],
@@ -359,6 +426,8 @@ function commit(fn, info) {
   markStarted();
   undoStack.push(before); if (undoStack.length > 300) undoStack.shift();
   save(); updateHud(); render();
+  if (info.kind === 'draw') { sfx('draw'); buzz('flip'); } else if (info.kind === 'recycle') sfx('slide');
+  else { sfx('place'); buzz('place'); }
   revealed.forEach(c => setTimeout(() => flipGlint(c), 150));
   afterMove();
 }
@@ -408,7 +477,7 @@ function autoTarget(src) {
 function undo() {
   if (!undoStack.length || S.won) return;
   S = JSON.parse(undoStack.pop());
-  setMult(S.mult || 1);
+  setMult(S.mult || 1); sfx('slide', { gain: .7 });
   save(); updateHud(); render();
   checkAutoFinish();
 }
@@ -461,6 +530,7 @@ function runAutoFinish() {
       S.earned = S.earned || {}; if (!S.earned['f' + c]) { S.earned['f' + c] = true; addPoints(15000); }
     }
     S.moves++; updateHud(); render();
+    sfx(st[0] === 'draw' ? 'draw' : 'place', { throttle: .05, gain: .6 });
     setTimeout(tick, st[0] === 'draw' ? 60 : 85);
   };
   tick();
@@ -474,6 +544,8 @@ function win() {
   if (st.bestTime == null || S.time < st.bestTime) st.bestTime = S.time;
   if (st.bestMoves == null || S.moves < st.bestMoves) st.bestMoves = S.moves;
   addPoints(50000); updateHud();
+  sfx('win'); buzz('win');
+  if (S.daily) { const dk = `${S.daily}-d${S.mode}`; stats.daily = stats.daily || {}; stats.daily[dk] = Math.max(stats.daily[dk] || 0, S.score); }
   st.bestScore = Math.max(st.bestScore || 0, S.score);
   LS.set('stats', stats); save();
   $('#btn-autofinish').classList.add('hidden');
@@ -576,6 +648,7 @@ function flipCard(face, pos, rot) {
   face._target = pos; face._rotTarget = !!rot;
   if (face._flipping) return;
   face._flipping = true;
+  sfx('flip', { throttle: .035, gain: .8 });
   const wasRot = face.classList.contains('rot');
   const axis = wasRot !== !!rot ? 'rotateX' : 'rotateY';
   const r0 = wasRot ? 'rotate(180deg) ' : '';
@@ -648,6 +721,7 @@ function render(instant, dealing) {
       const mid = `translate3d(${px(g.stockX + (p.x - g.stockX) * .55)},${px(g.topY + (p.y - g.topY) * .25 - 10)},0) rotate(${-8 + Math.random() * 6}deg)`;
       el.animate([{ transform: from }, { transform: mid, offset: .5 }, { transform: to }],
                  { duration: FLY, delay: i * STEP, easing: 'cubic-bezier(.3,.55,.35,1)', fill: 'backwards' });
+      if (i % 2 === 0) setTimeout(() => sfx('place', { gain: .3, vary: .15 }), i * STEP + FLY * .8);
     });
     setTimeout(() => cardEls.forEach(el => el.classList.remove('nofx')), 50);
     S.tab.forEach((t, i) => setTimeout(() => {
@@ -722,14 +796,73 @@ board.addEventListener('pointerup', endDrag);
 board.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) { drag.cards.forEach(c => cardEls[c].classList.remove('drag')); drag = null; render(); } });
 
 function nudge(cards) {
+  sfx('invalid'); buzz('invalid');
   cards.forEach(c => { const el = cardEls[c]; el.classList.remove('hint'); void el.offsetWidth; el.classList.add('hint'); setTimeout(() => el.classList.remove('hint'), 1100); });
+}
+
+// ---------- hint ----------
+// Asks the solver for the next move on a winning line; falls back to simple heuristics if it can't prove one.
+let hinting = false;
+async function showHint() {
+  if (!S || S.won || finishing || dealing() || hinting || drag) return;
+  hinting = true;
+  const g = { tab: S.tab.map(t => t.slice()), down: S.tab.map(t => t.filter(c => !S.up[c]).length), stock: S.stock.slice(),
+              waste: S.waste.slice(), found: S.found.map(f => f.length), mode: S.mode };
+  const path = await Solver.run('hint', [g, HINT_BUDGET]);
+  hinting = false;
+  const h = (path && path.length && hintFromOp(path[0], g)) || heuristicHint();
+  if (!h) { callout('No moves left'); sfx('invalid'); return; }
+  flashHint(h);
+}
+function hintFromOp(u, g) {
+  if (u[0] === 'tf') return { cards: [u[2]], found: (u[2] / 13) | 0 };
+  if (u[0] === 'tt') { const [, a, b, n] = u; return { cards: S.tab[a].slice(S.tab[a].length - n), col: b }; }
+  // talon plays: the card is T[p-1] in the solver's draw-order list (waste, then stock reversed)
+  const T = g.waste.concat(g.stock.slice().reverse()), c = T[u[1] - 1];
+  if (S.waste.length && top(S.waste) === c) return u[0] === 'wf' ? { cards: [c], found: (c / 13) | 0 } : { cards: [c], col: u[3] };
+  return { stock: true };
+}
+function heuristicHint() {
+  const srcs = [];
+  if (S.waste.length) srcs.push({ pile: 'waste', i: 0 });
+  S.tab.forEach((t, i) => { const j = t.findIndex(c => S.up[c]); if (j >= 0) { srcs.push({ pile: 'tab', i, j }); if (t.length - 1 > j) srcs.push({ pile: 'tab', i, j: t.length - 1 }); } });
+  for (const src of srcs) { const c = cardsAt(src); if (c.length === 1) for (let f = 0; f < 4; f++) if (canFound(c[0], f)) return { cards: c, found: f }; }
+  for (const src of srcs) {
+    if (src.pile === 'tab' && src.j === 0 && rankOf(S.tab[src.i][0]) === 13) continue;   // king already at the bottom
+    const t = autoTarget(src); if (t && t.pile === 'tab') return { cards: cardsAt(src), col: t.i };
+  }
+  if (S.stock.length || S.waste.length) return { stock: true };
+  return null;
+}
+function flashHint(h) {
+  const glow = el => { el.classList.remove('hint'); void el.offsetWidth; el.classList.add('hint'); setTimeout(() => el.classList.remove('hint'), 1100); };
+  sfx('tap');
+  if (h.stock) { glow(S.stock.length ? cardEls[top(S.stock)] : slotEls.stock); return; }
+  h.cards.forEach(c => glow(cardEls[c]));
+  setTimeout(() => {
+    if (h.found != null) glow(S.found[h.found].length ? cardEls[top(S.found[h.found])] : slotEls['f' + h.found]);
+    else glow(S.tab[h.col].length ? cardEls[top(S.tab[h.col])] : slotEls['t' + h.col]);
+  }, 250);
+}
+function updateDailyTag() {
+  const el = $('#dailytag'); if (!el) return;
+  if (S && S.daily) {
+    const [y, m, d] = S.daily.split('-').map(Number);
+    el.textContent = 'Daily Deal · ' + new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ` · Draw ${S.mode}`;
+    el.classList.remove('hidden');
+  } else el.classList.add('hidden');
 }
 
 // ---------- dialog ----------
 function dialog(title, text, btns) {
   $('#dlg-title').textContent = title; $('#dlg-text').textContent = text;
   const wrap = $('#dlg-btns'); wrap.innerHTML = '';
-  btns.forEach(b => { const el = document.createElement('button'); el.className = 'imgbtn ' + (b.ok ? 'ok' : 'wide'); el.dataset.img = b.img; wrap.appendChild(el); wireImgBtn(el, b.tap); });
+  btns.forEach(b => {
+    const el = document.createElement('button');
+    if (b.text) { el.className = 'txtbtn wide'; el.textContent = b.text; }   // styled like the original's art buttons
+    else { el.className = 'imgbtn ' + (b.ok ? 'ok' : 'wide'); el.dataset.img = b.img; }
+    wrap.appendChild(el); wireImgBtn(el, b.tap);
+  });
   $('#dialog').classList.remove('hidden');
 }
 function closeDialog() { $('#dialog').classList.add('hidden'); }
@@ -741,6 +874,7 @@ function renderSettings() {
   $('#opt-autofinish').checked = settings.autofinish;
   $('#opt-lefty').checked = settings.lefty;
   $('#opt-hires').checked = settings.hires;
+  $('#opt-sound').checked = settings.sound; $('#opt-haptics').checked = settings.haptics; $('#opt-winnable').checked = settings.winnable;
   $('#mode-note').textContent = S && S.started && !S.won && S.mode !== settings.mode ? `Current game stays Draw ${S.mode}; Draw ${settings.mode} starts on your next deal.` : '';
 }
 function renderStats() {
@@ -750,7 +884,11 @@ function renderStats() {
     return `<div class="st-mode">Draw ${m}</div>` + row('Games played', s.played) + row('Games won', s.won) +
       row('Win rate', s.played ? Math.round(s.won / s.played * 100) + '%' : '—') + row('Current streak', s.streak) +
       row('Best streak', s.bestStreak) + row('Fastest win', s.bestTime == null ? '—' : fmtTime(s.bestTime)) + row('Fewest moves', s.bestMoves ?? '—') + row('Best score', money(s.bestScore || 0));
-  }).join('');
+  }).join('') + (() => {
+    const d = stats.daily || {}, keys = Object.keys(d), t = todayStr();
+    return `<div class="st-mode">Daily Deal</div>` + row('Daily deals won', keys.length) +
+      row("Today's best (Draw 1)", d[t + '-d1'] ? money(d[t + '-d1']) : '—') + row("Today's best (Draw 3)", d[t + '-d3'] ? money(d[t + '-d3']) : '—');
+  })();
 }
 function renderHelp() {
   const esc = s => s.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
@@ -762,7 +900,7 @@ function renderHelp() {
 function wire() {
   wireImgBtn($('#mi-play'), () => {
     const fresh = !S || S.won;
-    show('game', true, () => { if (fresh) deal(); checkAutoFinish(); });
+    show('game', true, () => { if (fresh) newGame('new'); checkAutoFinish(); });
   });
   wireImgBtn($('#mi-settings'), () => show('settings', true));
   wireImgBtn($('#mi-stats'), () => show('stats', true));
@@ -772,23 +910,30 @@ function wire() {
   $$('[data-flavor]').forEach(b => b.addEventListener('click', () => { settings.flavor = b.dataset.flavor; saveSettings(); applyTheme(); renderSettings(); }));
   $$('[data-mode]').forEach(b => b.addEventListener('click', () => {
     settings.mode = +b.dataset.mode; saveSettings();
-    if (S && !S.started && S.mode !== settings.mode) deal();
+    if (S && !S.started && S.mode !== settings.mode) newGame('new');
     renderSettings();
   }));
   $('#opt-autofinish').addEventListener('change', e => { settings.autofinish = e.target.checked; saveSettings(); });
   $('#opt-lefty').addEventListener('change', e => { settings.lefty = e.target.checked; saveSettings(); });
   $('#opt-hires').addEventListener('change', e => { settings.hires = e.target.checked; saveSettings(); applyTheme(); renderSettings(); });
+  $('#opt-sound').addEventListener('change', e => { settings.sound = Sfx.enabled = e.target.checked; saveSettings(); sfx('tap'); });
+  $('#opt-haptics').addEventListener('change', e => { settings.haptics = Haptic.enabled = e.target.checked; saveSettings(); buzz('place'); });
+  $('#opt-winnable').addEventListener('change', e => { settings.winnable = e.target.checked; saveSettings(); if (e.target.checked) prefetchWinnable(settings.mode); });
+  $('#btn-hint').addEventListener('click', showHint);
   wireImgBtn($('#reset-stats'), () => dialog('Reset stats?', 'This clears your Draw 1 and Draw 3 statistics.', [
-    { img: 'reset-button', wide: true, tap: () => { stats = { 1: blankStats(), 3: blankStats() }; LS.set('stats', stats); closeDialog(); renderStats(); } },
+    { img: 'reset-button', wide: true, tap: () => { stats = { 1: blankStats(), 3: blankStats(), daily: {} }; LS.set('stats', stats); closeDialog(); renderStats(); } },
     { img: 'cancel', wide: true, tap: closeDialog }]));
   $('#btn-menu').addEventListener('click', () => { if (dealing()) return; stopFx(); show('menu', true); });
   $('#btn-undo').addEventListener('click', () => { if (!finishing && !dealing()) undo(); });
   $('#btn-deal').addEventListener('click', () => {
     if (finishing || dealing()) return;
-    if (S && S.started && !S.won) dialog('New game?', 'Deal a new hand? This one will count as a loss.', [
-      { img: 'newgame', wide: true, tap: () => { closeDialog(); stats[S.mode].streak = 0; LS.set('stats', stats); deal(); } },
-      { img: 'cancel', wide: true, tap: closeDialog }]);
-    else deal();
+    const inProgress = S && S.started && !S.won;
+    const go = kind => () => { closeDialog(); if (inProgress) { stats[S.mode].streak = 0; LS.set('stats', stats); } newGame(kind); };
+    const btns = [{ img: 'newgame', wide: true, tap: go('new') }];
+    if (S && S.deck && S.started) btns.push({ text: 'Restart Deal', tap: go('restart') });
+    btns.push({ text: S && S.daily === todayStr() ? 'Daily Deal ✓' : 'Daily Deal', tap: go('daily') });
+    btns.push({ img: 'cancel', wide: true, tap: closeDialog });
+    dialog('New game?', inProgress ? 'This one will count as a loss.' : '', btns);
   });
   wireImgBtn($('#btn-autofinish'), runAutoFinish);
   addEventListener('resize', () => { $$('.stars').forEach(el => el._tw = 0); sizeUp(); });
@@ -857,6 +1002,7 @@ const Stars = (() => {
 // Android back button hook (called from the native wrapper); returns true if handled
 window.androidBack = function () {
   if (!$('#dialog').classList.contains('hidden')) { closeDialog(); return true; }
+  if (current === 'splash') return true;
   if (current !== 'menu') { stopFx(); show('menu', true); return true; }
   return false;
 };
@@ -868,8 +1014,12 @@ renderHelp();
 applyTheme();
 S = LS.get('game', null);
 if (!S || !S.tab) deal(); else { setMult(S.mult || 1); updateHud(true); }
+updateDailyTag();
 sizeUp();
 startTimer();
 Stars.start();
-show('menu');
+// splash: the original's AWESOME card, which turns over to become the menu
+show('splash');
+setTimeout(() => show('menu', true), 1300);
+if (settings.winnable) prefetchWinnable(settings.mode);
 })();
