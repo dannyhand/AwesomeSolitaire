@@ -29,6 +29,8 @@
 
   <!-- ===== SETTINGS ===== -->
   <section id="settings" class="screen panel">
+    <div class="stars s1"></div>
+    <div class="stars s2"></div>
     <div class="stage">
       <button class="back imgbtn" data-img="back-button"></button>
       <img class="title" src="img/settings.png" alt="Settings">
@@ -92,7 +94,8 @@
       <button id="btn-deal" class="baricon"><img src="img/game-deal.png" alt="Deal"></button>
       <button id="btn-menu" class="baricon"><img src="img/game-menu.png" alt="Menu"></button>
     </div>
-    <div id="hotstreak">Hot Streak!</div>
+    <div id="callout"><div class="flare"></div><div class="ctext"></div></div>
+    <canvas id="sparks"></canvas>
     <button id="btn-autofinish" class="imgbtn wide hidden" data-img="autofinish-off" data-img-on="autofinish-on"></button>
     <canvas id="fx"></canvas>
   </section>

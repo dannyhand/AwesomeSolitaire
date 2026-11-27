@@ -70,12 +70,13 @@ img { -webkit-user-drag: none; user-drag: none; }
 .copyright { width: calc(165 * var(--u)); }
 
 /* ===== GAME ===== */
-.game-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.game-bg { position: absolute; inset: 0; background-repeat: no-repeat; background-color: #000; }
 #game .stars { z-index: 0; }
 #board { z-index: 1; position: absolute; left: 50%; top: 0; width: calc(320 * var(--u)); height: 100%; transform: translateX(-50%); }
 .card, .slot { position: absolute; left: 0; top: 0; width: calc(44 * var(--u)); height: calc(64 * var(--u)); border-radius: calc(3 * var(--u)); will-change: transform; }
 .slot, .face { background-repeat: no-repeat; background-size: calc(512 * var(--u)) calc(512 * var(--u)); }
 .face { position: absolute; inset: 0; border-radius: inherit; backface-visibility: hidden; }
+.face.rot { transform: rotate(180deg); }
 .card { transition: transform .2s ease-out; z-index: 1; perspective: calc(260 * var(--u)); }
 .card.nofx { transition: none; }
 .card.drag { transition: none; filter: drop-shadow(0 calc(4 * var(--u)) calc(6 * var(--u)) rgba(0,0,0,.6)); }
@@ -94,12 +95,19 @@ img { -webkit-user-drag: none; user-drag: none; }
 #score-wrap { position: relative; width: calc(118 * var(--u)); display: flex; align-items: center; }
 #score { font-size: calc(17 * var(--u)); color: #f6e04a; margin-left: calc(40 * var(--u)); white-space: nowrap; text-shadow: 0 0 calc(6 * var(--u)) rgba(0,0,0,.6); }
 #score.zero { color: #eaffcf; opacity: .85; }
-#x2 { position: absolute; left: calc(-12 * var(--u)); top: 50%; width: calc(66 * var(--u)); transform: translateY(-50%); animation: x2pop .45s ease-out; }
+#x2 { position: absolute; left: calc(-26 * var(--u)); top: 50%; width: calc(92 * var(--u)); transform: translateY(-50%); animation: x2pop .45s ease-out; }
 @keyframes x2pop { from { transform: translateY(-50%) scale(0) rotate(-90deg); } to { transform: translateY(-50%) scale(1) rotate(0); } }
-#hotstreak { position: absolute; left: 0; right: 0; bottom: calc(70 * var(--u)); text-align: center; font-size: calc(34 * var(--u)); color: #fff; pointer-events: none;
-  z-index: 950; opacity: 0; text-shadow: 0 0 calc(6 * var(--u)) #ff5ad1, 0 0 calc(14 * var(--u)) #6af0ff, 0 0 calc(24 * var(--u)) #ffe94a; }
-#hotstreak.go { animation: hot 2.2s ease-out; }
-@keyframes hot { 0% { opacity: 0; transform: scale(.4); } 15% { opacity: 1; transform: scale(1.12); } 25% { transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(calc(-30 * var(--u))); } }
+/* callouts: rainbow colorFlare sprite (from the card sheet) + rising text */
+#callout { position: absolute; left: 50%; bottom: 0; width: calc(320 * var(--u)); height: calc(260 * var(--u)); transform: translateX(-50%); pointer-events: none; z-index: 945; }
+#callout .flare { position: absolute; left: calc(8 * var(--u)); bottom: calc(18 * var(--u)); width: calc(320 * var(--u)); height: calc(250 * var(--u)); opacity: 0;
+  background-image: var(--sheet); background-repeat: no-repeat;
+  /* sprite is 579x446 at (445,525) in the 1024 sheet, drawn at 640x500 (2x) like the original */
+  background-size: calc(512 * 1.105 * var(--u)) calc(512 * 1.121 * var(--u)); background-position: calc(-222.5 * 1.105 * var(--u)) calc(-262.5 * 1.121 * var(--u)); }
+#callout .ctext { position: absolute; left: 0; right: 0; bottom: calc(92 * var(--u)); text-align: center; font-size: calc(27 * var(--u)); color: #eaffcf; opacity: 0;
+  text-shadow: 0 calc(1 * var(--u)) calc(4 * var(--u)) rgba(0,0,0,.45); white-space: nowrap; }
+#sparks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 960; }
+#score.x2 { animation: x2cycle 1.2s steps(1) infinite; text-shadow: 0 0 calc(4 * var(--u)) rgba(0,0,0,.5); }
+@keyframes x2cycle { 0% { color: #ff3fc0; } 25% { color: #4dff6e; } 50% { color: #4f7dff; } 75% { color: #ffe94f; } }
 #btn-autofinish { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(48 * var(--u)); z-index: 950; }
 #fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1000; }
 
@@ -111,3 +119,15 @@ img { -webkit-user-drag: none; user-drag: none; }
 .dlg-text { font-size: calc(14 * var(--u)); line-height: 1.4; margin-bottom: calc(14 * var(--u)); white-space: pre-line; }
 .dlg-btns { display: flex; flex-direction: column; align-items: center; gap: calc(8 * var(--u)); }
 .dlg-btns .ok { width: calc(111 * var(--u)); height: calc(64 * var(--u)); }
+
+.screen { backface-visibility: hidden; }
+/* star layers in Settings sit between the background and the frame */
+#settings .stars { z-index: 0; }
+#settings .stage { z-index: 1; }
+#settings.panel::after { z-index: 2; }
+/* Mundane is a plain leather table: no stars in the game */
+#app.flavor-mundane #game .stars { display: none; }
+/* while x2 is active the badge sits in a soft, colour-shifting glow */
+#x2:not(.hidden) { animation: x2pop .45s ease-out, x2glow 1.6s ease-in-out infinite; }
+@keyframes x2glow { 0%,100% { filter: drop-shadow(0 0 calc(5 * var(--u)) rgba(255,233,80,.9)); }
+  33% { filter: drop-shadow(0 0 calc(6 * var(--u)) rgba(120,235,255,.9)); } 66% { filter: drop-shadow(0 0 calc(6 * var(--u)) rgba(255,120,220,.9)); } }
