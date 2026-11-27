@@ -10,6 +10,9 @@
 <body>
 <div id="app">
 
+  <!-- ===== SPLASH (the original's AWESOME card) ===== -->
+  <section id="splash" class="screen"><img src="img/Default.png" alt="Awesome Solitaire"></section>
+
   <!-- ===== MENU ===== -->
   <section id="menu" class="screen">
     <div class="menu-bg"></div>
@@ -33,14 +36,14 @@
     <div class="stars s2"></div>
     <div class="stage">
       <button class="back imgbtn" data-img="back-button"></button>
-      <img class="title" src="img/settings.png" alt="Settings">
-      <img class="label" src="img/title-flavor.png" alt="Flavor">
+      <h1 class="title">Settings</h1>
+      <h2 class="label">Flavor</h2>
       <div class="opts">
         <button class="opt" data-flavor="awesome"></button>
-        <button class="opt" data-flavor="mundane"></button>
         <button class="opt" data-flavor="lofi"></button>
+        <button class="opt" data-flavor="mundane"></button>
       </div>
-      <img class="label" src="img/title-game-mode.png" alt="Game mode">
+      <h2 class="label">Game mode</h2>
       <div class="opts">
         <button class="opt" data-mode="1"></button>
         <button class="opt" data-mode="3"></button>
@@ -49,36 +52,48 @@
       <label class="toggle"><input type="checkbox" id="opt-autofinish"> <span>Auto-finish automatically</span></label>
       <label class="toggle"><input type="checkbox" id="opt-lefty"> <span>Deck on the left</span></label>
       <label class="toggle"><input type="checkbox" id="opt-hires"> <span>High-resolution art</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-winnable"> <span>Winnable deals only</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-sound"> <span>Sound effects</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-haptics"> <span>Haptics</span></label>
     </div>
   </section>
 
   <!-- ===== STATS ===== -->
   <section id="stats" class="screen panel">
+    <div class="stars s1"></div>
+    <div class="stars s2"></div>
     <div class="stage">
       <button class="back imgbtn" data-img="back-button"></button>
-      <img class="title" src="img/title-stats.png" alt="Stats">
+      <h1 class="title">Stats</h1>
       <div id="stats-body"></div>
       <button class="imgbtn wide" id="reset-stats" data-img="reset-button"></button>
+      <div class="backup-row"><button class="txtbtn" id="backup-stats">Back Up</button><button class="txtbtn" id="restore-stats">Restore</button></div>
+      <button class="txtbtn clear" id="clear-stats">Clear</button>
+      <p class="note" id="backup-note"></p>
     </div>
   </section>
 
   <!-- ===== HELP ===== -->
   <section id="help" class="screen panel">
+    <div class="stars s1"></div>
+    <div class="stars s2"></div>
     <div class="stage scroll">
       <button class="back imgbtn" data-img="back-button"></button>
-      <img class="title" src="img/title-help.png" alt="Help">
+      <h1 class="title">Help?</h1>
       <div id="help-body"></div>
     </div>
   </section>
 
   <!-- ===== INFO ===== -->
   <section id="info" class="screen panel">
+    <div class="stars s1"></div>
+    <div class="stars s2"></div>
     <div class="stage">
       <button class="back imgbtn" data-img="back-button"></button>
-      <img class="title" src="img/title-info.png" alt="Info">
+      <h1 class="title">Info</h1>
       <img class="wolter big" src="img/wolter.png" alt="">
-      <img class="copyright" src="img/info-copyright.png" alt="">
-      <p class="note">Unofficial Android rebuild of Awesome Solitaire for personal use.<br>Original art &copy; Wolter Group.</p>
+      <p class="copyright">© 2010 Wolter Group New York, Inc.<br>Tactical Geometry Division<br>www.woltergroup.net<br><br>Please enjoy responsibly.<br><br>Awesome Solitaire™, the Awesome Diamond logo and the Wolter! logo are trademarks of Wolter Group New York, Inc.</p>
+      <p class="note">Unofficial Android rebuild of Awesome Solitaire for personal use.<br>Original art &copy; Wolter Group.<br>Card sound: &ldquo;card-slide&rdquo; by bapttx (Freesound, CC0).</p>
     </div>
   </section>
 
@@ -90,10 +105,12 @@
     <div id="board"></div>
     <div id="bar">
       <div id="score-wrap"><img id="x2" class="hidden" src="img/x2badge.png" alt="x2"><span id="score" class="zero">$ 0</span></div>
+      <button id="btn-hint" class="baricon txt">hint</button>
       <button id="btn-undo" class="baricon"><img src="img/game-undo.png" alt="Undo"></button>
       <button id="btn-deal" class="baricon"><img src="img/game-deal.png" alt="Deal"></button>
-      <button id="btn-menu" class="baricon"><img src="img/game-menu.png" alt="Menu"></button>
+      <button id="btn-menu" class="baricon txt">menu</button>
     </div>
+    <div id="dailytag" class="hidden"></div>
     <div id="callout"><div class="flare"></div><div class="ctext"></div></div>
     <canvas id="sparks"></canvas>
     <button id="btn-autofinish" class="imgbtn wide hidden" data-img="autofinish-off" data-img-on="autofinish-on"></button>
@@ -112,6 +129,9 @@
 </div>
 <script src="help.js"></script>
 <script src="hdlist.js"></script>
+<script src="solver.js"></script>
+<script src="sound-data.js"></script>
+<script src="sound.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

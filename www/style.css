@@ -46,9 +46,12 @@ img { -webkit-user-drag: none; user-drag: none; }
 .panel .stage { padding: calc(4vh + 14px + 42 * var(--u)) calc(22 * var(--u)) calc(30 * var(--u)); display: flex; flex-direction: column; align-items: center; }
 .panel .stage.scroll { overflow-y: auto; display: block; touch-action: pan-y; }
 .back { position: absolute; left: calc(5.6vw + 8px - (100vw - 320 * var(--u)) / 2); top: calc(4vh + 8px); width: calc(70 * var(--u)); height: calc(41 * var(--u)); z-index: 2; }
-.title { height: calc(38 * var(--u)); margin: calc(4 * var(--u)) 0 calc(14 * var(--u)); }
-#help .title { display: block; margin: calc(4 * var(--u)) auto calc(14 * var(--u)); }
-.label { height: calc(15 * var(--u)); margin: calc(8 * var(--u)) 0 calc(6 * var(--u)); }
+/* screen titles: the original's heavy caps, as text (Handbook, thickened to the art's weight) */
+.title { font-size: calc(var(--title-size, 52) * var(--u)); line-height: .78; font-weight: 500; text-transform: uppercase; color: rgb(233, 255, 204);
+  -webkit-text-stroke: calc(var(--title-stroke, 1.6) * var(--u)) rgb(233, 255, 204); paint-order: stroke fill; letter-spacing: .015em;
+  margin: calc(4 * var(--u)) 0 calc(14 * var(--u)); text-align: center; white-space: nowrap; }
+#help .title { margin: calc(4 * var(--u)) 0 calc(14 * var(--u)); }
+.label { font-size: calc(var(--label-size, 19) * var(--u)); line-height: .8; font-weight: 500; color: rgb(206, 255, 139); margin: calc(8 * var(--u)) 0 calc(6 * var(--u)); text-align: center; }
 .opts { display: flex; gap: calc(6 * var(--u)); justify-content: center; }
 .opt { width: calc(88 * var(--u)); height: calc(94 * var(--u)); background-size: 100% 100%; }
 .note { font-size: calc(12 * var(--u)); text-align: center; opacity: .8; margin: calc(6 * var(--u)) 0; min-height: 1em; line-height: 1.35; }
@@ -67,12 +70,12 @@ img { -webkit-user-drag: none; user-drag: none; }
 #help-body p { margin: 0 0 calc(8 * var(--u)); }
 
 .wolter.big { position: static; width: calc(200 * var(--u)); margin: calc(20 * var(--u)) 0; }
-.copyright { width: calc(165 * var(--u)); }
+.copyright { font-size: calc(11.5 * var(--u)); line-height: 1.32; color: rgb(245, 253, 234); text-align: center; margin: 0 calc(6 * var(--u)); }
 
 /* ===== GAME ===== */
 .game-bg { position: absolute; inset: 0; background-repeat: no-repeat; background-color: #000; }
 #game .stars { z-index: 0; }
-#board { z-index: 1; position: absolute; left: 50%; top: 0; width: calc(320 * var(--u)); height: 100%; transform: translateX(-50%); }
+#board { z-index: 1; position: absolute; left: 50%; top: 0; width: calc(var(--bw, 320) * var(--u)); height: 100%; transform: translateX(-50%); }
 .card, .slot { position: absolute; left: 0; top: 0; width: calc(44 * var(--u)); height: calc(64 * var(--u)); border-radius: calc(3 * var(--u)); will-change: transform; }
 .slot, .face { background-repeat: no-repeat; background-size: calc(512 * var(--u)) calc(512 * var(--u)); }
 .face { position: absolute; inset: 0; border-radius: inherit; backface-visibility: hidden; }
@@ -90,7 +93,7 @@ img { -webkit-user-drag: none; user-drag: none; }
 .baricon:active { opacity: .5; }
 #btn-deal img { width: calc(28 * var(--u)); }
 #btn-undo img { width: calc(25 * var(--u)); }
-#btn-menu img { width: calc(46 * var(--u)); }
+#btn-menu { font-size: calc(19 * var(--u)); -webkit-text-stroke: calc(.5 * var(--u)) #eaffcf; letter-spacing: .02em; }
 #bar { padding-left: calc(4 * var(--u)); }
 #score-wrap { position: relative; width: calc(118 * var(--u)); display: flex; align-items: center; }
 #score { font-size: calc(17 * var(--u)); color: #f6e04a; margin-left: calc(40 * var(--u)); white-space: nowrap; text-shadow: 0 0 calc(6 * var(--u)) rgba(0,0,0,.6); }
@@ -122,12 +125,37 @@ img { -webkit-user-drag: none; user-drag: none; }
 
 .screen { backface-visibility: hidden; }
 /* star layers in Settings sit between the background and the frame */
-#settings .stars { z-index: 0; }
-#settings .stage { z-index: 1; }
-#settings.panel::after { z-index: 2; }
+/* drifting star layers on the panels sit between the background and the frame */
+.panel .stars { z-index: 0; }
+.panel .stage { z-index: 1; }
+.panel::after { z-index: 2; }
 /* Mundane is a plain leather table: no stars in the game */
 #app.flavor-mundane #game .stars { display: none; }
 /* while x2 is active the badge sits in a soft, colour-shifting glow */
 #x2:not(.hidden) { animation: x2pop .45s ease-out, x2glow 1.6s ease-in-out infinite; }
 @keyframes x2glow { 0%,100% { filter: drop-shadow(0 0 calc(5 * var(--u)) rgba(255,233,80,.9)); }
   33% { filter: drop-shadow(0 0 calc(6 * var(--u)) rgba(120,235,255,.9)); } 66% { filter: drop-shadow(0 0 calc(6 * var(--u)) rgba(255,120,220,.9)); } }
+
+/* splash: the AWESOME card art, centred on its own cream border colour */
+#splash { background: rgb(233, 255, 204); display: none; align-items: center; justify-content: center; }
+#splash.active { display: flex; }
+#splash img { width: 100%; height: 100%; object-fit: contain; }
+/* text buttons drawn to match the original's dark rounded art buttons */
+.txtbtn { width: calc(165 * var(--u)); height: calc(42 * var(--u)); border-radius: calc(7 * var(--u)); background: rgba(8, 8, 12, .92);
+  border: calc(2 * var(--u)) solid #eaffcf; color: #eaffcf; font-size: calc(17 * var(--u)); font-family: inherit; }
+.txtbtn:active { background: #a9a9a9; color: #111; }
+.baricon.txt { font-size: calc(16 * var(--u)); color: #eaffcf; padding: calc(6 * var(--u)) calc(4 * var(--u)); }
+#dailytag { position: absolute; left: 0; right: 0; bottom: calc(44 * var(--u)); text-align: center; font-size: calc(11 * var(--u)); color: #eaffcf; opacity: .75; z-index: 900; pointer-events: none; }
+.slot.hint { animation: hint .5s ease-in-out 2; }
+#settings .stage, #stats .stage { overflow-y: auto; touch-action: pan-y; }
+#score-wrap { width: calc(112 * var(--u)); }
+/* per-screen title sizes, matched to the original art's letter heights */
+#settings .title { --title-size: 46; }
+#stats .title, #help .title, #info .title { --title-size: 58.5; }
+.label { --label-size: 18; letter-spacing: -.01em; }
+.backup-row { display: flex; gap: calc(8 * var(--u)); margin-top: calc(10 * var(--u)); }
+.backup-row .txtbtn { width: calc(110 * var(--u)); height: calc(38 * var(--u)); font-size: calc(15 * var(--u)); }
+/* landscape: the menus stay a centred portrait column, the board gets its own wider layout */
+#app.land .panel .stage { padding-top: calc(54 * var(--u)); }
+#stats .stage { padding-bottom: calc(44 * var(--u)); }
+#clear-stats { width: calc(110 * var(--u)); height: calc(38 * var(--u)); font-size: calc(15 * var(--u)); margin-top: calc(8 * var(--u)); }
