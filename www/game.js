@@ -55,7 +55,7 @@ function wireImgBtn(el, onTap) {
   el.addEventListener('pointerdown', () => { if (base) setBtnImg(el, on); });
   const up = () => { if (base) setBtnImg(el, base); };
   el.addEventListener('pointerup', up); el.addEventListener('pointerleave', up); el.addEventListener('pointercancel', up);
-  el.addEventListener('click', e => { if (!el.closest('#settings')) sfx('tap'); buzz('tap'); onTap(e); });
+  el.addEventListener('click', e => { sfx('tap'); buzz('tap'); onTap(e); });
 }
 
 // ---------- screens ----------
@@ -905,7 +905,7 @@ function wire() {
   wireImgBtn($('#mi-help'), () => show('help', true));
   $('#mi-info').addEventListener('click', () => show('info', true));
   $$('.back').forEach(b => wireImgBtn(b, () => show('menu', true)));
-  $$('[data-flavor]').forEach(b => b.addEventListener('click', () => { settings.flavor = b.dataset.flavor; saveSettings(); applyTheme(); renderSettings(); }));
+  $$('[data-flavor]').forEach(b => b.addEventListener('click', () => { if (window.Sfx) Sfx.drawMode(1); settings.flavor = b.dataset.flavor; saveSettings(); applyTheme(); renderSettings(); }));
   $$('[data-mode]').forEach(b => b.addEventListener('click', () => {
     settings.mode = +b.dataset.mode; saveSettings();
     if (window.Sfx) Sfx.drawMode(settings.mode);
