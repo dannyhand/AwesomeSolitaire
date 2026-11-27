@@ -55,7 +55,7 @@ function wireImgBtn(el, onTap) {
   el.addEventListener('pointerdown', () => { if (base) setBtnImg(el, on); });
   const up = () => { if (base) setBtnImg(el, base); };
   el.addEventListener('pointerup', up); el.addEventListener('pointerleave', up); el.addEventListener('pointercancel', up);
-  el.addEventListener('click', e => { sfx('tap'); buzz('tap'); onTap(e); });
+  el.addEventListener('click', e => { if (!el.closest('#settings')) sfx('tap'); buzz('tap'); onTap(e); });
 }
 
 // ---------- screens ----------
@@ -908,13 +908,14 @@ function wire() {
   $$('[data-flavor]').forEach(b => b.addEventListener('click', () => { settings.flavor = b.dataset.flavor; saveSettings(); applyTheme(); renderSettings(); }));
   $$('[data-mode]').forEach(b => b.addEventListener('click', () => {
     settings.mode = +b.dataset.mode; saveSettings();
+    if (window.Sfx) Sfx.drawMode(settings.mode);
     if (S && !S.started && S.mode !== settings.mode) newGame('new');
     renderSettings();
   }));
   $('#opt-autofinish').addEventListener('change', e => { settings.autofinish = e.target.checked; saveSettings(); });
   $('#opt-lefty').addEventListener('change', e => { settings.lefty = e.target.checked; saveSettings(); });
   $('#opt-hires').addEventListener('change', e => { settings.hires = e.target.checked; saveSettings(); applyTheme(); renderSettings(); });
-  $('#opt-sound').addEventListener('change', e => { settings.sound = Sfx.enabled = e.target.checked; saveSettings(); sfx('tap'); });
+  $('#opt-sound').addEventListener('change', e => { settings.sound = Sfx.enabled = e.target.checked; saveSettings(); });
   $('#opt-haptics').addEventListener('change', e => { settings.haptics = Haptic.enabled = e.target.checked; saveSettings(); buzz('place'); });
   $('#opt-winnable').addEventListener('change', e => { settings.winnable = e.target.checked; saveSettings(); if (e.target.checked) prefetchWinnable(settings.mode); });
   $('#btn-hint').addEventListener('click', showHint);

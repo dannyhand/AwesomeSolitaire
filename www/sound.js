@@ -6,14 +6,17 @@
   // One sound for everything: the CC0 "card-slide" sample (sound-data.js), played from different points
   // and at slightly different pitches so the snap lines up with what's happening on screen.
   let ctx = null, master = null, sample = null;
-  // name -> where the snap should land after the event (s), pitch, volume
+  // name -> where the snap should land after the event (s), pitch, volume, and whether to soften it.
+  // In-game sounds are quieter and low-passed so the snap is less punchy; `whole` plays the full slide.
   const VOICES = {
-    place: { lead: .12, rate: 1, gain: .9 },     // a card moving into place: snap as it arrives (~0.2s animation)
-    flip: { lead: .1, rate: 1.06, gain: .75 },
-    slide: { lead: .14, rate: .94, gain: .8 },   // undo / recycling the deck
-    draw: { lead: .07, rate: 1.14, gain: .7 },
-    tap: { lead: .015, rate: 1.22, gain: .45 },  // menu and buttons: snap right away
+    place: { lead: .12, rate: 1, gain: .5, soft: true },     // a card moving into place: snap as it arrives (~0.2s animation)
+    flip: { lead: .1, rate: 1.06, gain: .42, soft: true },
+    slide: { lead: .14, rate: .94, gain: .48, soft: true },  // undo / recycling the deck
+    draw: { lead: .07, rate: 1.14, gain: .4, soft: true },
+    tap: { lead: .015, rate: 1.22, gain: .45 },              // menu and buttons: snap right away
+    card: { whole: true, rate: 1, gain: .75 },               // Settings: one whole card slide
   };
+  const SOFT_HZ = 2800;
   function init() {
     if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC || !window.CARD_SOUND) return;
@@ -38,13 +41,20 @@
     lastAt[name] = lastAt.any = now;
     const rate = v.rate * (opts.rate || 1) * (1 + (Math.random() - .5) * (opts.vary == null ? .08 : opts.vary));
     // start partway into the clip so the snap lands `lead` seconds from now (in sample time, scaled by pitch)
-    const offset = Math.max(0, window.CARD_SOUND.snap - v.lead * rate);
+    const offset = v.whole ? 0 : Math.max(0, window.CARD_SOUND.snap - v.lead * rate);
     const src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = sample; src.playbackRate.value = rate;
     g.gain.value = v.gain * (opts.gain == null ? 1 : opts.gain);
-    src.connect(g); g.connect(master); src.start(now + (opts.delay || 0), offset);
+    let out = src;
+    if (v.soft) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = SOFT_HZ; f.Q.value = .5; src.connect(f); out = f; }
+    out.connect(g); g.connect(master); src.start(now + (opts.delay || 0), offset);
   }
-  const Sfx = window.Sfx = { enabled: true, play, init };
+  // Settings: Draw 1 = a single card slide, Draw 3 = three quick slides
+  function drawMode(n) {
+    if (n === 3) [0, .085, .17].forEach((d, k) => play('card', { delay: d, rate: 1.18 + k * .04, gain: .8, vary: .04 }));
+    else play('card');
+  }
+  const Sfx = window.Sfx = { enabled: true, play, init, drawMode };
 
   // ---------- haptics ----------
   // patterns: [on, off, on, ...] in ms, with a strength 1-255 per pulse
