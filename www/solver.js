@@ -173,7 +173,58 @@ function KSolverFactory(root) {
     return null;
   }
 
-  const api = { solve, solveDeck, layout, seededDeck, dailyDeck, hashStr };
+  // Baby Mode: can a simple player who never peeks at face-down cards win this deal? The player plays to the
+  // foundations whenever it can, prefers moves that uncover a hidden card, puts kings into empty columns only
+  // to free a hidden card, plays the waste onto the board, and otherwise draws (recycling the deck until a
+  // whole pass changes nothing).
+  function blindWin(deck, mode, log) {
+    const L = log ? (...m) => log.push(m) : () => {};
+    const { tab, stock } = layout(deck);
+    const cols = tab.map(t => t.slice()), down = tab.map(t => t.length - 1), found = [0, 0, 0, 0];
+    let st = stock.slice(), wa = [];
+    const top = a => a[a.length - 1];
+    const toF = c => found[suit(c)] === rank(c) - 1;
+    const onto = (c, b) => { const u = cols[b]; return u.length ? (red(c) !== red(top(u)) && rank(top(u)) === rank(c) + 1) : rank(c) === 13; };
+    const flip = k => { if (cols[k].length && down[k] >= cols[k].length) down[k] = cols[k].length - 1; };
+    let idle = 0;
+    for (let guard = 0; guard < 4000; guard++) {
+      if (found.every(f => f === 13)) return true;
+      if (down.every(d => d <= 0) && !st.length && !wa.length) return true;           // everything face-up: just finish
+      let moved = false;
+      // 1. anything to a foundation
+      for (let k = 0; k < 7 && !moved; k++) if (cols[k].length > down[k] && toF(top(cols[k]))) { L('tf', k); found[suit(cols[k].pop())]++; flip(k); moved = true; }
+      if (!moved && wa.length && toF(top(wa))) { L('wf'); found[suit(wa.pop())]++; moved = true; }
+      // 2. move a whole face-up run off hidden cards (onto the column with the most hidden cards first)
+      if (!moved) {
+        const order = [0, 1, 2, 3, 4, 5, 6].filter(k => down[k] > 0 && cols[k].length > down[k]).sort((x, y) => down[y] - down[x]);
+        for (const a of order) {
+          const c = cols[a][down[a]];
+          const b = [0, 1, 2, 3, 4, 5, 6].find(x => x !== a && cols[x].length && onto(c, x)) ?? (rank(c) === 13 ? [0, 1, 2, 3, 4, 5, 6].find(x => !cols[x].length) : undefined);
+          if (b !== undefined) { L('tt', a, b, cols[a].length - down[a]); cols[b].push(...cols[a].splice(down[a])); flip(a); moved = true; break; }
+        }
+      }
+      // 3. the waste card onto the board
+      if (!moved && wa.length) {
+        const c = top(wa), b = [0, 1, 2, 3, 4, 5, 6].find(x => cols[x].length && onto(c, x)) ?? (rank(c) === 13 ? [0, 1, 2, 3, 4, 5, 6].find(x => !cols[x].length) : undefined);
+        if (b !== undefined) { L('wt', b); cols[b].push(wa.pop()); moved = true; }
+      }
+      if (moved) { idle = 0; continue; }
+      // 4. draw / recycle; give up after a full pass with nothing to do
+      if (st.length) { L('draw'); for (let k = 0; k < mode && st.length; k++) wa.push(st.pop()); }
+      else if (wa.length) { if (++idle > 1) return false; L('recycle'); while (wa.length) st.push(wa.pop()); }
+      else return false;
+    }
+    return false;
+  }
+  function easyDeck(mode, tries) {
+    for (let n = 0; n < (tries || 3000); n++) {
+      const d = seededDeck((Math.random() * 4294967296) >>> 0);
+      if (blindWin(d, mode)) return d;
+    }
+    return null;
+  }
+
+  const api = { solve, solveDeck, layout, seededDeck, dailyDeck, hashStr, blindWin, easyDeck };
   root.KSolver = api;
   return api;
 }

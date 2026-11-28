@@ -164,3 +164,6 @@ img { -webkit-user-drag: none; user-drag: none; }
 .credit a { color: #b4f0ff; text-decoration: underline; }
 .toggle.debug { margin-top: calc(22 * var(--u)); opacity: .8; }
 .toggle.debug small { font-size: .72em; opacity: .8; }
+.toggle.baby { margin-top: calc(22 * var(--u)); }
+.toggle.baby small { font-size: .72em; opacity: .8; }
+.toggle.baby + .toggle.debug { margin-top: calc(10 * var(--u)); }
