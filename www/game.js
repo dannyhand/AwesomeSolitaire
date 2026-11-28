@@ -1037,9 +1037,24 @@ const Stars = (() => {
     const cl = v => Math.max(-1, Math.min(1, v)), FULL = Math.sin(25 * Math.PI / 180);   // ~25 degrees = full effect
     tilt.x = cl(sideways / FULL); tilt.y = cl((upright - base.b) / FULL);
   });
+  // Menu galaxy pan, measured from the original: the 1024x960 picture fills the screen's height (at 1.02x) and
+  // slides from one side edge to the other and back at 0.54% of its width per second (~72s per sweep on an
+  // iPod), only while the menu is showing
+  const pan = { p: 0, dir: 1 };
+  if (location.hash === '#test') window.__pan = pan;
+  function panMenu(dt) {
+    const el = $('.menu-bg'); if (!el) return;
+    const sc = Math.max(innerHeight * 1.02 / 960, innerWidth * 1.3 / 1024);   // wide screens still get room to pan
+    const w = 1024 * sc, h = 960 * sc, range = Math.max(0, w - innerWidth);
+    pan.p += pan.dir * w * 0.00536 * dt;
+    if (pan.p >= range) { pan.p = range; pan.dir = -1; } else if (pan.p <= 0) { pan.p = 0; pan.dir = 1; }
+    el.style.backgroundSize = `${w.toFixed(1)}px ${h.toFixed(1)}px`;
+    el.style.backgroundPosition = `${(-pan.p).toFixed(2)}px ${((innerHeight - h) / 2).toFixed(1)}px`;
+  }
   function frame(t) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
+    if (current === 'menu') panMenu(dt);
     const scr = $('#' + current); if (!scr || !scr.querySelector('.stars')) return;
     ang += dt * 0.05 * Math.sin(t / 23000);                 // direction wanders slowly around the screen
     const dx = Math.cos(ang), dy = Math.sin(ang);

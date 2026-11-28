@@ -304,6 +304,20 @@ async def t_first_launch_and_panels(b):
     await ctx.close()
 
 
+async def t_menu_pan(b):
+    async with App(b, view=(320, 480)) as a:
+        pos = lambda: a.ev("parseFloat(document.querySelector('.menu-bg').style.backgroundPosition)")
+        p0 = await pos(); await a.pg.wait_for_timeout(3000); p1 = await pos()
+        speed = (p0 - p1) / 3
+        check('menu galaxy pans at the original speed (2.8 pt/s on an iPod-sized screen)', 2.5 < speed < 3.1, speed)
+        await a.ev("__T.show('stats')"); await a.pg.wait_for_timeout(1500); p2 = await pos()
+        check('menu pan pauses while the menu is hidden', abs(p2 - p1) < 3, (p1, p2))
+        rng = await a.ev("1024*Math.max(innerHeight*1.02/960, innerWidth*1.3/1024) - innerWidth")
+        await a.ev("__T.show('menu')"); await a.ev(f"__pan.p={rng}-1; __pan.dir=1"); await a.pg.wait_for_timeout(600)
+        d = await a.ev("[__pan.p, __pan.dir]")
+        check('menu pan turns around at the edge of the picture', d[1] == -1 and d[0] < rng, d)
+
+
 async def t_new_game_dialog_counts_loss(b):
     async with App(b) as a:
         await a.play(); await a.ev("__T.tapStock()")
@@ -320,7 +334,7 @@ async def main():
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
         tests = [t_autofinish_and_win, t_win_newgame_respects_winnable, t_screen_turn_race, t_mode_double_switch, t_stale_hint, t_hints_are_legal,
                  t_restart_and_daily, t_back_button, t_scoring_no_farming, t_settings_persist, t_mode_switch_started_game, t_old_save, t_timer,
-                 t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_new_game_dialog_counts_loss]
+                 t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_menu_pan, t_new_game_dialog_counts_loss]
         for t in tests: await run(t.__name__, t, b)
         await b.close()
     w = max(len(n) for n, _, _ in results)
