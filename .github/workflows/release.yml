@@ -1,7 +1,7 @@
 name: Release APK
 
-# Push a tag like v1.3 to build a signed APK and publish it as a GitHub Release.
-# "Run workflow" (manual) builds the APK as a downloadable artifact without making a release.
+# Push a tag like v1.3 to build a signed APK plus a -web.zip of www/ and publish both as a GitHub Release.
+# "Run workflow" (manual) builds both as a downloadable artifact without making a release.
 on:
   push:
     tags: ['v*']
@@ -57,16 +57,23 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs AwesomeSolitaire-*.apk | grep -i "DN\|SHA-256"
 
+      - name: Zip web version
+        run: zip -qr "AwesomeSolitaire-$VERSION_NAME-web.zip" www -x '*.DS_Store'
+
       - uses: actions/upload-artifact@v4
         with:
           name: AwesomeSolitaire-${{ env.VERSION_NAME }}
-          path: AwesomeSolitaire-*.apk
+          path: |
+            AwesomeSolitaire-*.apk
+            AwesomeSolitaire-*-web.zip
 
       - name: Publish release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: AwesomeSolitaire-*.apk
+          files: |
+            AwesomeSolitaire-*.apk
+            AwesomeSolitaire-*-web.zip
           generate_release_notes: true
 
       - name: Remove signing key
