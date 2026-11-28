@@ -70,8 +70,10 @@ async def t_autofinish_and_win(b):
         check('auto-finish wins the game', s['won'] and all(len(f) == 13 for f in s['found']))
         st = await a.ev("JSON.parse(localStorage.getItem('aws.stats'))")
         check('win updates stats (won, streak, best time/moves/score)', st['1']['won'] == 2 and st['1']['streak'] == 2 and st['1']['bestStreak'] == 2 and 95 <= st['1']['bestTime'] <= 99 and st['1']['bestScore'] >= 400000, st['1'])
-        await a.pg.wait_for_timeout(500); await a.ev("document.querySelector('#fx').click()"); await a.pg.wait_for_timeout(400)
-        check('win dialog shows after the cascade', await a.pg.is_visible('#dialog') and 'Awesome' in await a.pg.inner_text('#dlg-title'))
+        await a.pg.wait_for_timeout(13000)
+        check('win: suit callouts, Winner! and the score, then the card show runs (no dialog)', await a.ev("__T.winActive") and not await a.pg.is_visible('#dialog'))
+        await a.pg.wait_for_timeout(9000)
+        check('win: every card has been flung into the rain', await a.ev("[...document.querySelectorAll('.card')].filter(e=>e.style.visibility==='hidden').length") == 52)
         check('undo is blocked after a win', (await a.ev("(__T.undo(), __T.S.won)")))
         check('no page errors (win)', not a.errors, a.errors)
 
@@ -81,7 +83,7 @@ async def t_win_newgame_respects_winnable(b):
         await a.play()
         await a.ev("window.__calls=[]; const o=__T.newGame; ");
         await a.pg.click('#btn-autofinish'); await a.pg.wait_for_timeout(2600)
-        await a.ev("document.querySelector('#fx').click()"); await a.pg.wait_for_timeout(500)
+        await a.pg.wait_for_timeout(10000); await a.pg.click('#btn-deal'); await a.pg.wait_for_timeout(400)
         # watch the solver: a winnable deal asks the worker for 'winnable'
         await a.ev("window.__w=0; const P=Worker.prototype.postMessage; Worker.prototype.postMessage=function(m){ if(m&&m.op==='winnable') __w++; return P.apply(this,arguments) }; 0")
         before = await a.ev("JSON.stringify(__T.S.deck)")
@@ -90,10 +92,9 @@ async def t_win_newgame_respects_winnable(b):
         # prefetch means the deck may already be solved; either way it must be a deck the solver proved
         proved = await a.ev(f"KSolver.solveDeck({json.dumps(s['deck'])}, {s['mode']}, 60000) ? true : false")
         seeded = await a.ev("(()=>{ const d=__T.S.deck; return !!d })()")
-        check("win dialog's New Game deals a proven-winnable deck when that setting is on", proved and json.dumps(s['deck']) != before)
+        check("New Game after a win deals a proven-winnable deck when that setting is on", proved and json.dumps(s['deck']) != before)
         src = await a.ev("document.querySelector('script[src=\"game.js\"]') && 1")
         code = open(pathlib.Path(__file__).resolve().parent.parent / 'www' / 'game.js').read()
-        check("win dialog's New Game goes through newGame (deal settings apply)", "closeDialog(); newGame('new'); } }," in code)
 
 
 async def t_screen_turn_race(b):
@@ -182,22 +183,23 @@ async def t_back_button(b):
 
 
 async def t_scoring_no_farming(b):
-    async with App(b) as a:
+    # Q♥ can sit on either black king; bounce it between them
+    used = {38, 51, 24}
+    rest = [c for c in range(52) if c not in used]
+    tab = [[38], [51], [rest.pop(), 24], [rest.pop()], [rest.pop()], [rest.pop()], [rest.pop()]]
+    up = [False] * 52
+    for t in tab: up[t[-1]] = True
+    g = {'stock': rest, 'waste': [], 'found': [[], [], [], []], 'tab': tab, 'up': up, 'fan': 0, 'moves': 1, 'time': 5, 'score': 0,
+         'run': 0, 'runsHit': 0, 'mult': 1, 'x2Runs': 0, 'earned': {}, 'seed': 1, 'mode': 1, 'started': True, 'won': False, 'deck': list(range(52)), 'daily': None}
+    async with App(b, game=g) as a:
         await a.play()
-        # find a tableau card with two legal destinations and bounce it
-        for _ in range(30):
-            got = await a.ev("""(()=>{ const S=__T.S; for(let i=0;i<7;i++){ const t=S.tab[i]; if(!t.length) continue; const j=t.length-1;
-                const d=[0,1,2,3,4,5,6].filter(k=>k!==i && __T.legal({pile:'tab',i,j},{pile:'tab',i:k})); if(d.length) return {i,j,d:d[0]} } return null })()""")
-            if got: break
-            await a.ev("__T.newGame('new')"); await a.pg.wait_for_timeout(150); await a.idle()
-        if not got: check('score farming test found a movable card', False); return
-        await a.ev(f"__T.doMove({{pile:'tab',i:{got['i']},j:{got['j']}}},{{pile:'tab',i:{got['d']}}})")
-        s1 = (await a.S())['score']
-        for k in range(6):
-            loc = await a.ev("""(()=>{const S=__T.S; for(let i=0;i<7;i++){const t=S.tab[i]; if(t.length) for(let j=0;j<t.length;j++) if(S.up[t[j]]){ const d=[0,1,2,3,4,5,6].filter(x=>x!==i&&__T.legal({pile:'tab',i,j},{pile:'tab',i:x})); if(d.length && j===t.length-1) return {i,j,d:d[0]} }} return null})()""")
-            if not loc: break
-            await a.ev(f"__T.doMove({{pile:'tab',i:{loc['i']},j:{loc['j']}}},{{pile:'tab',i:{loc['d']}}})")
-        check('moving cards back and forth does not keep raising the score', (await a.S())['score'] <= s1 + 5000 * 7, f"{s1} -> {(await a.S())['score']}")
+        await a.ev("__T.doMove({pile:'tab',i:2,j:1},{pile:'tab',i:0})")
+        first = (await a.S())['score']
+        for k in range(8):
+            src, dst = (0, 1) if k % 2 == 0 else (1, 0)
+            await a.ev(f"__T.doMove({{pile:'tab',i:{src},j:1}},{{pile:'tab',i:{dst}}})")
+        s1 = await a.S()
+        check('moving a card back and forth does not keep raising the score', s1['score'] == first and s1['tab'][0][-1] == 24, f"{first} -> {s1['score']}")
 
 
 async def t_settings_persist(b):
@@ -208,6 +210,7 @@ async def t_settings_persist(b):
         await a.pg.reload(); await a.pg.wait_for_timeout(2200)
         st = await a.ev("JSON.parse(localStorage.getItem('aws.settings'))")
         check('settings persist across a restart', st['autofinish'] and st['lefty'] and st['winnable'] and st['hires'] and st['flavor'] == 'lofi' and st['mode'] == 3, st)
+        await a.play()   # an unstarted game from before the switch is redealt in the chosen mode when you play
         check('unstarted game redealt in the new mode', (await a.S())['mode'] == 3)
 
 
