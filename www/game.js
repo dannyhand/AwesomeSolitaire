@@ -176,16 +176,30 @@ async function dailyDeck(date, mode) {
 }
 let dealPending = false;
 // kind: 'new' (random, or proven-winnable if that setting is on), 'restart' (same shuffle), 'daily'
+// Debug Win: a deal that plays itself out. Columns hold A-7 of each suit in order (tap the top card, the next
+// one up is uncovered), and the deck hands out 8-K in foundation order, arranged so the card on top of the
+// waste is always the one to play in Draw 1 or Draw 3.
+function easyDeck(mode) {
+  const C = (suit, rank) => suit * 13 + rank - 1;                     // suits: 0 d, 1 h, 2 s, 3 c
+  const run = (suit, lo, hi) => { const r = []; for (let k = hi; k >= lo; k--) r.push(C(suit, k)); return r; };  // bottom -> top
+  const tab = [[C(1, 7)], [C(2, 7), C(2, 6)], [C(3, 7), C(3, 6), C(3, 5)], run(3, 1, 4), run(2, 1, 5), run(1, 1, 6), run(0, 1, 7)];
+  const draw = []; for (let r = 8; r <= 13; r++) for (let su = 0; su < 4; su++) draw.push(C(su, r));
+  if (mode === 3) for (let i = 0; i < draw.length; i += 3) draw.splice(i, 3, ...draw.slice(i, i + 3).reverse());
+  const pops = []; for (let i = 0; i < 7; i++) for (let j = i; j < 7; j++) pops.push(tab[j][i]);
+  return draw.slice().reverse().concat(pops.reverse());
+}
 async function newGame(kind) {
   if (dealPending) return; dealPending = true;
-  let deck = null, daily = null, mode = settings.mode;
+  let deck = null, daily = null, mode = settings.mode, debug = false;
   const slow = setTimeout(() => callout('Shuffling…'), 450);
   try {
     if (kind === 'restart' && S && S.deck) { deck = S.deck.slice(); daily = S.daily || null; mode = S.mode; }
     else if (kind === 'daily') { daily = todayStr(); deck = await dailyDeck(daily, mode); if (!deck) daily = null; }
+    else if (settings.debugWin) { deck = easyDeck(mode); debug = true; settings.debugWin = false; saveSettings(); renderSettings(); }
     else if (settings.winnable) deck = await takeWinnable(mode);
   } finally { clearTimeout(slow); dealPending = false; }
   deal(deck, daily, mode);
+  if (debug) { S.debug = true; save(); updateDailyTag(); }
   // the mode was switched again while we were shuffling: deal once more in the mode that's now chosen
   if (kind === 'new' && !S.started && S.mode !== settings.mode) newGame('new');
 }
@@ -211,6 +225,7 @@ function save() { LS.set('game', S); }
 function markStarted() {
   if (!S.started) {
     S.started = true;
+    if (S.debug) return;
     const st = stats[S.mode]; st.played++; LS.set('stats', stats);
   }
 }
@@ -567,14 +582,15 @@ function runAutoFinish() {
 // and rain back down tumbling end over end until the player deals again or leaves.
 function win() {
   S.won = true;
-  const st = stats[S.mode];
+  const st = S.debug ? blankStats() : stats[S.mode];   // a Debug Win game doesn't touch the real stats
   st.won++; st.streak++; st.bestStreak = Math.max(st.bestStreak, st.streak);
   if (st.bestTime == null || S.time < st.bestTime) st.bestTime = S.time;
   if (st.bestMoves == null || S.moves < st.bestMoves) st.bestMoves = S.moves;
   addPoints(50000); updateHud();
-  if (S.daily) { const dk = `${S.daily}-d${S.mode}`; stats.daily = stats.daily || {}; stats.daily[dk] = Math.max(stats.daily[dk] || 0, S.score); }
+  if (S.daily && !S.debug) { const dk = `${S.daily}-d${S.mode}`; stats.daily = stats.daily || {}; stats.daily[dk] = Math.max(stats.daily[dk] || 0, S.score); }
   st.bestScore = Math.max(st.bestScore || 0, S.score);
-  LS.set('stats', stats); save();
+  if (!S.debug) LS.set('stats', stats);
+  save();
   $('#btn-autofinish').classList.add('hidden');
   for (let i = calloutQ.length - 1; i >= 0; i--) if (!calloutQ[i][2]) calloutQ.splice(i, 1);
   callout('Winner!', () => buzz('win'));
@@ -939,6 +955,7 @@ function renderSettings() {
   $('#opt-lefty').checked = settings.lefty;
   $('#opt-hires').checked = settings.hires;
   $('#opt-sound').checked = settings.sound; $('#opt-haptics').checked = settings.haptics; $('#opt-winnable').checked = settings.winnable;
+  $('#opt-debugwin').checked = !!settings.debugWin;
   $('#mode-note').textContent = S && S.started && !S.won && S.mode !== settings.mode ? `Current game stays Draw ${S.mode}; Draw ${settings.mode} starts on your next deal.` : '';
 }
 function renderStats() {
@@ -1026,6 +1043,7 @@ function wire() {
   $('#opt-lefty').addEventListener('change', e => { settings.lefty = e.target.checked; saveSettings(); });
   $('#opt-hires').addEventListener('change', e => { settings.hires = e.target.checked; saveSettings(); applyTheme(); renderSettings(); });
   $('#opt-sound').addEventListener('change', e => { settings.sound = Sfx.enabled = e.target.checked; saveSettings(); });
+  $('#opt-debugwin').addEventListener('change', e => { settings.debugWin = e.target.checked; saveSettings(); });
   $('#opt-haptics').addEventListener('change', e => { settings.haptics = Haptic.enabled = e.target.checked; saveSettings(); buzz('place'); });
   $('#opt-winnable').addEventListener('change', e => { settings.winnable = e.target.checked; saveSettings(); if (e.target.checked) prefetchWinnable(settings.mode); });
   $('#btn-hint').addEventListener('click', showHint);
@@ -1039,7 +1057,7 @@ function wire() {
   $('#btn-deal').addEventListener('click', () => {
     if (finishing || dealing()) return;
     const inProgress = S && S.started && !S.won;
-    const go = kind => () => { closeDialog(); if (inProgress) { stats[S.mode].streak = 0; LS.set('stats', stats); } newGame(kind); };
+    const go = kind => () => { closeDialog(); if (inProgress && !S.debug) { stats[S.mode].streak = 0; LS.set('stats', stats); } newGame(kind); };
     const btns = [{ img: 'newgame', wide: true, tap: go('new') }];
     if (S && S.deck && S.started) btns.push({ text: 'Restart Deal', tap: go('restart') });
     btns.push({ text: S && S.daily === todayStr() ? 'Daily Deal ✓' : 'Daily Deal', tap: go('daily') });
