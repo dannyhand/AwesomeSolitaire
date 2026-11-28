@@ -284,12 +284,14 @@ function updateHud(instant) {
 
 // callouts: text rises from the bar while the rainbow "colorFlare" sprite sweeps in behind it
 const calloutQ = []; let calloutBusy = false;
-function callout(text) { calloutQ.push(text); if (!calloutBusy) nextCallout(); }
+function callout(text, onStart) { calloutQ.push([text, onStart]); if (!calloutBusy) nextCallout(); }
 function nextCallout() {
-  const text = calloutQ.shift(); if (text == null) { calloutBusy = false; return; }
+  const item = calloutQ.shift(); if (!item) { calloutBusy = false; return; }
+  const [text, onStart] = item;
   calloutBusy = true;
+  if (onStart) onStart();
   if (text === 'Hot Streak!') buzz('hot');
-  else if (text !== 'Shuffling…' && text !== 'No moves left') buzz('streak');
+  else if (text !== 'Shuffling…' && text !== 'No moves left' && !onStart) buzz('streak');
   const box = $('#callout'), fl = box.querySelector('.flare'), tx = box.querySelector('.ctext');
   tx.textContent = text;
   fl.getAnimations().forEach(a => a.cancel()); tx.getAnimations().forEach(a => a.cancel());
@@ -428,9 +430,12 @@ function legal(src, dst) {
   return false;
 }
 
+const SUIT_NAMES = ['Diamonds', 'Hearts', 'Spades', 'Clubs'];
+function suitsCompleted(lens) { S.found.forEach((f, i) => { if (f.length === 13 && lens[i] < 13) callout(`${SUIT_NAMES[i]} complete!`); }); }
 function commit(fn, info) {
-  const before = snap();
+  const before = snap(), lens = S.found.map(f => f.length);
   fn();
+  suitsCompleted(lens);
   // auto-flip exposed tableau cards
   let reveals = 0; const revealed = [];
   for (const t of S.tab) if (t.length && !S.up[top(t)]) { S.up[top(t)] = true; reveals++; revealed.push(top(t)); }
@@ -540,6 +545,7 @@ function runAutoFinish() {
       const c = st[0] === 'tab' ? S.tab[st[1]].pop() : S.waste.pop();
       if (st[0] !== 'tab') S.fan = Math.max(S.waste.length ? 1 : 0, S.fan - 1);
       S.found[st[2]].push(c);
+      if (S.found[st[2]].length === 13) callout(`${SUIT_NAMES[st[2]]} complete!`);
       S.earned = S.earned || {}; if (!S.earned['f' + c]) { S.earned['f' + c] = true; addPoints(15000); }
     }
     S.moves++; updateHud(); render();
@@ -550,6 +556,9 @@ function runAutoFinish() {
 }
 
 // ---------- win ----------
+// As in the original: "Winner!" and the score as callouts, then all 52 cards slide one by one from the
+// foundations into a stack in the middle, get flung up off the top one at a time with a sparkle burst,
+// and rain back down tumbling end over end until the player deals again or leaves.
 function win() {
   S.won = true;
   const st = stats[S.mode];
@@ -557,57 +566,81 @@ function win() {
   if (st.bestTime == null || S.time < st.bestTime) st.bestTime = S.time;
   if (st.bestMoves == null || S.moves < st.bestMoves) st.bestMoves = S.moves;
   addPoints(50000); updateHud();
-  buzz('win');
   if (S.daily) { const dk = `${S.daily}-d${S.mode}`; stats.daily = stats.daily || {}; stats.daily[dk] = Math.max(stats.daily[dk] || 0, S.score); }
   st.bestScore = Math.max(st.bestScore || 0, S.score);
   LS.set('stats', stats); save();
   $('#btn-autofinish').classList.add('hidden');
-  setTimeout(() => cascade(() => {
-    dialog('Awesome!', `${money(S.score)}\nWon in ${fmtTime(S.time)} with ${S.moves} moves.\nWins: ${st.won} of ${st.played} · streak ${st.streak}`,
-      [{ img: 'newgame', wide: true, tap: () => { closeDialog(); newGame('new'); } },
-       { img: 'ok-button', ok: true, tap: () => { closeDialog(); } }]);
-  }), 300);
+  callout('Winner!', () => buzz('win'));
+  callout(money(S.score), () => setTimeout(winShow, 200));
 }
 
-// classic bouncing-card cascade + sparkles on the fx canvas
-let fxRAF = 0, fxStopCb = null;
-function stopFx() { cancelAnimationFrame(fxRAF); fxRAF = 0; const c = $('#fx'); c.getContext('2d').clearRect(0, 0, c.width, c.height); c.style.pointerEvents = 'none'; }
-function cascade(done) {
+let fxRAF = 0, winActive = false, winTimers = [];
+function stopFx() {
+  cancelAnimationFrame(fxRAF); fxRAF = 0; winActive = false;
+  winTimers.forEach(clearTimeout); winTimers = [];
+  cardEls.forEach(el => el.getAnimations().forEach(a => a.cancel()));
+  const c = $('#fx'); c.getContext('2d').clearRect(0, 0, c.width, c.height);
+}
+const later = (ms, fn) => winTimers.push(setTimeout(fn, ms));
+// measured from the original: cards fall ~73 pt/s (±25%), about a dozen on screen at once
+const RAIN_SPEED = 73, GATHER_STEP = 52, FLING_STEP = 150;
+function winShow() {
+  if (!S || !S.won || current !== 'game') return;
+  stopFx(); winActive = true;
+  const g = layoutGeo();
+  const pile = { x: g.BW / 2 - CW / 2, y: Math.min(H * .5, g.bottom - CH - 30) };
+  const order = []; for (let f = 0; f < 4; f++) for (let k = S.found[f].length - 1; k >= 0; k--) order.push(S.found[f][k]);
+  // 1. gather: each card slides from its foundation to the stack, next-to-fling on top
+  order.forEach((c, i) => {
+    const el = cardEls[c];
+    el.style.zIndex = 600 - i;
+    el.animate([{ transform: el.style.transform }, { transform: `translate3d(${px(pile.x)},${px(pile.y)},0)` }],
+               { duration: 280, delay: i * GATHER_STEP, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'both' });
+    if (i % 3 === 0) later(i * GATHER_STEP + 200, () => sfx('place', { gain: .3, vary: .15 }));
+  });
+  // 2. fling: off the top of the stack, one at a time, each with a burst of sparkles
   const cv = $('#fx'), ctx = cv.getContext('2d'), dpr = devicePixelRatio || 1;
-  const sc = U * dpr, cw = CW * sc, ch = CH * sc;
-  const spark = new Image(); spark.src = 'img/star-64.png';
-  const queue = [];
-  for (let r = 12; r >= 0; r--) for (let f = 0; f < 4; f++) queue.push({ c: f * 13 + r, f });
-  const geo = layoutGeo();
-  // hide real cards on foundations as they launch
-  let active = null, parts = [], launched = 0, frame = 0, finished = false;
-  cv.style.pointerEvents = 'auto';
-  const end = () => { if (finished) return; finished = true; stopFx(); render(true); done && done(); };
-  cv.onclick = end;
-  ctx.clearRect(0, 0, cv.width, cv.height);
-  const left = (innerWidth - geo.BW * U) / 2 * dpr;
-  function launch() {
-    const q = queue.shift(); if (!q) return null;
-    const el = cardEls[q.c]; el.style.visibility = 'hidden';
-    const fp = geo.foundP[q.f];
-    return { c: q.c, x: left + fp.x * sc, y: fp.y * sc, vx: (Math.random() < .5 ? -1 : 1) * (2 + Math.random() * 5) * dpr, vy: -Math.random() * 6 * dpr };
-  }
-  function step() {
-    frame++;
-    if (!active) { active = launch(); launched++; if (!active) return end(); }
-    const a = active;
-    a.vy += 0.45 * dpr; a.x += a.vx; a.y += a.vy;
-    if (a.y + ch > cv.height) { a.y = cv.height - ch; a.vy *= -0.75; if (Math.abs(a.vy) > 2) for (let k = 0; k < 3; k++) parts.push({ x: a.x + cw / 2, y: cv.height, vx: (Math.random() - .5) * 6 * dpr, vy: -Math.random() * 8 * dpr, life: 40, hue: Math.random() * 360 }); }
-    const [sx, sy] = SPR[sprName(a.c)];
-    const k = (cardSheet.naturalWidth || 1024) / 1024;
-    if (cardSheet.complete) ctx.drawImage(cardSheet, sx * k, sy * k, 88 * k, 128 * k, a.x, a.y, cw, ch);
-    // sparkles (drawn additively, they smear with the trails)
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    parts = parts.filter(p => { p.vy += .3 * dpr; p.x += p.vx; p.y += p.vy; p.life--; ctx.globalAlpha = p.life / 40 * .6; const s = 18 * dpr; if (spark.complete) ctx.drawImage(spark, p.x - s / 2, p.y - s / 2, s, s); return p.life > 0; });
-    ctx.restore();
-    if (a.x + cw < 0 || a.x > cv.width) active = null;
+  const sc = U * dpr, cw = CW * sc, ch = CH * sc, board = $('#board').getBoundingClientRect();
+  const pileX = (board.left + pile.x * U) * dpr, pileY = (board.top + pile.y * U) * dpr;
+  const flyers = [];
+  const SPARK = [[255, 255, 255], [255, 255, 255], [255, 140, 225], [140, 230, 255]];
+  const t0 = order.length * GATHER_STEP + 450;
+  order.forEach((c, i) => later(t0 + i * FLING_STEP, () => {
+    cardEls[c].style.visibility = 'hidden';
+    flyers.push({ c, x: pileX, y: pileY, vx: (Math.random() - .5) * 120 * sc, vy: -(900 + Math.random() * 300) * sc,
+                  rot: 0, spin: (Math.random() < .5 ? -1 : 1) * (1.5 + Math.random()) * Math.PI * 2, tilt: (Math.random() - .5) * .3, phase: 'up' });
+    const last = i === order.length - 1;
+    spawnSparks((pileX + cw / 2) / dpr, (pileY + ch / 2) / dpr, { n: last ? 60 : 10, sx: CW * U, sy: CH * .6 * U, speed: last ? [30, 140] : [15, 70],
+      dir: -Math.PI / 2, fan: Math.PI * 1.7, life: last ? [1.4, 2.6] : [.6, 1.2], size: last ? [6, 16] : [5, 12], colors: SPARK, halo: .5 });
+  }));
+  // 3. rain: back in from the top at a random spot, tumbling, then wait offscreen and fall again
+  const respawn = (f, first) => {
+    f.phase = 'wait'; f.wait = first ? Math.random() * 12 : 8 + Math.random() * 26;
+  };
+  let last = performance.now();
+  const step = t => {
+    const dt = Math.min(.05, (t - last) / 1000); last = t;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    for (const f of flyers) {
+      if (f.phase === 'wait') {
+        if ((f.wait -= dt) > 0) continue;
+        f.phase = 'fall'; f.x = Math.random() * (cv.width - cw); f.y = -ch * 1.2;
+        f.vx = (Math.random() - .5) * 10 * sc; f.vy = RAIN_SPEED * (.75 + Math.random() * .5) * sc;
+        f.spin = (Math.random() < .5 ? -1 : 1) * (.5 + Math.random() * .9) * Math.PI * 2; f.rot = Math.random() * Math.PI * 2;
+        f.tilt = (Math.random() - .5) * .35;
+      }
+      f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.spin * dt;
+      if (f.phase === 'up' && f.y < -ch * 1.5) { respawn(f, true); continue; }
+      if (f.phase === 'fall' && f.y > cv.height + ch * .2) { respawn(f); continue; }
+      // tumbling about the vertical axis: squash the width by cos(angle), show the back when it's turned away
+      const cs = Math.cos(f.rot), face = cs >= 0 ? sprName(f.c) : 'back';
+      const [sx, sy] = SPR[face], k = (cardSheet.naturalWidth || 1024) / 1024;
+      ctx.save(); ctx.translate(f.x + cw / 2, f.y + ch / 2); ctx.rotate(f.tilt); ctx.scale(Math.max(.04, Math.abs(cs)), 1);
+      if (cardSheet.complete) ctx.drawImage(cardSheet, sx * k, sy * k, 88 * k, 128 * k, -cw / 2, -ch / 2, cw, ch);
+      ctx.restore();
+    }
     fxRAF = requestAnimationFrame(step);
-  }
+  };
   fxRAF = requestAnimationFrame(step);
 }
 
@@ -702,6 +735,7 @@ function render(instant, dealing) {
   place(slotEls.stock, g.stockP.x, g.stockP.y, 0, 'deckholder');
   slotEls.stock.style.opacity = S.waste.length || S.stock.length ? 1 : .35;
   for (let t = 0; t < 7; t++) place(slotEls['t' + t], g.tabX(t), g.tabY, 0);
+  if (winActive) return;
   // foundations
   S.found.forEach((p, f) => p.forEach((c, k) => setCard(c, g.foundP[f].x, g.foundP[f].y, 10 + k, true)));
   // stock
@@ -1110,6 +1144,6 @@ setTimeout(() => show('menu', true), 1300);
 if (settings.winnable) prefetchWinnable(settings.mode);
 // test hook for the automated test suite; only present when the page is opened with #test
 if (location.hash === '#test') window.__T = { get S() { return S; }, get positions() { return positions; }, get undoLen() { return undoStack.length; },
-  get finishing() { return finishing; }, get current() { return current; }, get U() { return U; }, get stats() { return stats; }, get turning() { return turning; },
+  get finishing() { return finishing; }, get current() { return current; }, get winActive() { return winActive; }, get U() { return U; }, get stats() { return stats; }, get turning() { return turning; },
   settings, autoTarget, cardsAt, legal, doMove, tapStock, undo, newGame, deal, dealing, layoutGeo, solvePlan, heuristicHint, show };
 })();
