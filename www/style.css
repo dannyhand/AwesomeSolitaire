@@ -17,8 +17,8 @@ img { -webkit-user-drag: none; user-drag: none; }
 .imgbtn { display: block; background-size: 100% 100%; background-repeat: no-repeat; }
 
 /* ===== MENU ===== */
-.menu-bg { position: absolute; inset: 0; background: var(--i-menubg1) center / cover; animation: menuzoom 60s ease-in-out infinite alternate; }
-@keyframes menuzoom { from { transform: scale(1.05) rotate(0deg); } to { transform: scale(1.25) rotate(4deg); } }
+/* the galaxy pans slowly left and right (driven by game.js, like the original) */
+.menu-bg { position: absolute; inset: 0; background-image: var(--i-menubg1); background-repeat: no-repeat; background-color: #000; }
 .stars { position: absolute; left: 0; top: 0; background-repeat: repeat; will-change: transform; pointer-events: none; }
 .stars.s1 { background-image: var(--i-star1); opacity: .85; }
 .stars.s2 { background-image: var(--i-star2); }
