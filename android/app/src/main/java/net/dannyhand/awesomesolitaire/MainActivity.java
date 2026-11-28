@@ -57,8 +57,16 @@ public class MainActivity extends Activity {
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 return loader.shouldInterceptRequest(r.getUrl());
             }
+            // the game never navigates away; web links (e.g. dannyhand.us on the Info screen) open in the browser
             @Override
-            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                String scheme = u.getScheme();
+                if (("http".equals(scheme) || "https".equals(scheme)) && !"appassets.androidplatform.net".equals(u.getHost())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                }
+                return true;
+            }
         });
         web.addJavascriptInterface(new Haptics(this), "AndroidHaptics");
         web.addJavascriptInterface(new Files(), "AndroidFiles");

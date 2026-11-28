@@ -18,7 +18,8 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('aws.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('aws.' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const settings = Object.assign({ flavor: 'awesome', mode: 1, autofinish: false, lefty: false, hires: true, sound: true, haptics: true, winnable: false }, LS.get('settings', {}));
+// new players start on Draw 3; anyone with saved settings keeps their choice
+const settings = Object.assign({ flavor: 'awesome', mode: 3, autofinish: false, lefty: false, hires: true, sound: true, haptics: true, winnable: false }, LS.get('settings', {}));
 window.Sfx && (Sfx.enabled = settings.sound); window.Haptic && (Haptic.enabled = settings.haptics);
 // card sounds only play while the game is on screen (a background redeal from Settings stays silent)
 const sfx = (n, o) => window.Sfx && (n === 'tap' || current === 'game') && Sfx.play(n, o), buzz = k => window.Haptic && Haptic.buzz(k);

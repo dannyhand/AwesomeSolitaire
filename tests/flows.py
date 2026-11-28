@@ -284,6 +284,26 @@ async def t_reset_stats(b):
         check('there is no separate Clear button', await a.ev("!document.querySelector('#clear-stats')"))
 
 
+async def t_first_launch_and_panels(b):
+    ctx = await b.new_context(viewport={'width': 915, 'height': 412})
+    pg = await ctx.new_page(); await pg.goto(URL); await pg.evaluate("localStorage.clear(); Storage.prototype.setItem = () => {}")
+    await pg.reload(); await pg.wait_for_timeout(2200)
+    check('a brand-new player starts on Draw 3', await pg.evaluate("__T.settings.mode === 3 && __T.S.mode === 3"))
+    check('no Wolter logo on the start menu', await pg.evaluate("!document.querySelector('#menu img[src*=wolter]')"))
+    spots = []
+    for scr in ['settings', 'stats', 'help', 'info']:
+        await pg.evaluate(f"__T.show('{scr}')"); await pg.wait_for_timeout(150)
+        r = await pg.evaluate(f"(()=>{{const e=document.querySelector('#{scr} .back'),r=e.getBoundingClientRect(),h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return [Math.round(r.x),Math.round(r.y),h===e]}})()")
+        spots.append(r)
+    check('landscape: every panel has a tappable back button in the same top-left spot', all(sp[2] for sp in spots) and len({tuple(sp[:2]) for sp in spots}) == 1 and spots[0][0] < 100, spots)
+    await pg.evaluate("__T.show('info')")
+    href = await pg.evaluate("(document.querySelector('#info .credit a')||{}).href")
+    check('Info credits dannyhand.us with a link', href == 'https://dannyhand.us/' and 'Coded by' in await pg.inner_text('#info .credit'), href)
+    gh = await pg.evaluate("[...document.querySelectorAll('#info .credit a')].map(a=>[a.textContent,a.href])")
+    check('Info links to the GitHub repo below the website', gh[-1] == ['View on GitHub', 'https://github.com/dannyhand/AwesomeSolitaire'], gh)
+    await ctx.close()
+
+
 async def t_new_game_dialog_counts_loss(b):
     async with App(b) as a:
         await a.play(); await a.ev("__T.tapStock()")
@@ -300,7 +320,7 @@ async def main():
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
         tests = [t_autofinish_and_win, t_win_newgame_respects_winnable, t_screen_turn_race, t_mode_double_switch, t_stale_hint, t_hints_are_legal,
                  t_restart_and_daily, t_back_button, t_scoring_no_farming, t_settings_persist, t_mode_switch_started_game, t_old_save, t_timer,
-                 t_rotation, t_backup_bad_file, t_reset_stats, t_new_game_dialog_counts_loss]
+                 t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_new_game_dialog_counts_loss]
         for t in tests: await run(t.__name__, t, b)
         await b.close()
     w = max(len(n) for n, _, _ in results)
