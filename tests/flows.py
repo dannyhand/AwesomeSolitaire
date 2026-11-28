@@ -299,6 +299,8 @@ async def t_first_launch_and_panels(b):
     await pg.evaluate("__T.show('info')")
     href = await pg.evaluate("(document.querySelector('#info .credit a')||{}).href")
     check('Info credits dannyhand.us with a link', href == 'https://dannyhand.us/' and 'Coded by' in await pg.inner_text('#info .credit'), href)
+    gh = await pg.evaluate("[...document.querySelectorAll('#info .credit a')].map(a=>[a.textContent,a.href])")
+    check('Info links to the GitHub repo below the website', gh[-1] == ['View on GitHub', 'https://github.com/dannyhand/AwesomeSolitaire'], gh)
     await ctx.close()
 
 
