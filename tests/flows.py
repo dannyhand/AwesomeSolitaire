@@ -384,6 +384,32 @@ async def t_debug_win(b):
             check(f'Debug Win (Draw {mode}): the following game is a normal deal', not (await a.S()).get('debug'))
 
 
+async def t_baby_mode(b):
+    for mode in [1, 3]:
+        async with App(b, settings={'mode': mode, 'baby': True}) as a:
+            await a.play()
+            easy = 0
+            for _ in range(5):
+                await a.pg.click('#btn-deal'); await a.pg.wait_for_timeout(300); await a.pg.click('#dlg-btns button >> nth=0')
+                await a.pg.wait_for_timeout(600); await a.idle()
+                if await a.ev("KSolver.blindWin(__T.S.deck, __T.S.mode)"): easy += 1
+            check(f'Baby Mode (Draw {mode}): every new deal is winnable without guessing', easy == 5, f'{easy}/5')
+            # win one (debug board), then make sure Baby Mode is still on and still dealing easy games
+            await a.ev("__T.settings.debugWin = true"); await a.pg.click('#btn-deal'); await a.pg.wait_for_timeout(300); await a.pg.click('#dlg-btns button >> nth=0')
+            await a.pg.wait_for_timeout(600); await a.idle()
+            check(f'Baby Mode (Draw {mode}): Debug Win still takes over for one game', await a.ev("!!__T.S.debug"))
+            for _ in range(200):
+                if await a.ev("__T.S.won"): break
+                await a.ev("""(()=>{ const S=__T.S; for(let i=0;i<7;i++){ const t=S.tab[i]; if(!t.length) continue; const tg=__T.autoTarget({pile:'tab',i,j:t.length-1}); if(tg&&tg.pile==='found'){ __T.doMove({pile:'tab',i,j:t.length-1},tg); return } }
+                    if(S.waste.length){ const tg=__T.autoTarget({pile:'waste',i:0}); if(tg&&tg.pile==='found'){ __T.doMove({pile:'waste',i:0},tg); return } } __T.tapStock() })()""")
+            await a.pg.wait_for_timeout(500)
+            await a.pg.click('#btn-deal'); await a.pg.wait_for_timeout(300); await a.pg.click('#dlg-btns button >> nth=0'); await a.pg.wait_for_timeout(600); await a.idle()
+            on = await a.ev("__T.settings.baby && JSON.parse(localStorage.getItem('aws.settings')).baby")
+            check(f'Baby Mode (Draw {mode}): stays on after a win and keeps dealing easy games', on and await a.ev("!__T.S.debug && KSolver.blindWin(__T.S.deck, __T.S.mode)"))
+            await a.pg.reload(); await a.pg.wait_for_timeout(2200)
+            check(f'Baby Mode (Draw {mode}): still on after restarting the app', await a.ev("__T.settings.baby === true"))
+
+
 async def t_new_game_dialog_counts_loss(b):
     async with App(b) as a:
         await a.play(); await a.ev("__T.tapStock()")
@@ -400,7 +426,7 @@ async def main():
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
         tests = [t_autofinish_and_win, t_win_newgame_respects_winnable, t_screen_turn_race, t_mode_double_switch, t_stale_hint, t_hints_are_legal,
                  t_restart_and_daily, t_back_button, t_scoring_no_farming, t_settings_persist, t_mode_switch_started_game, t_old_save, t_timer,
-                 t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_menu_pan, t_full_game_wins, t_debug_win, t_new_game_dialog_counts_loss]
+                 t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_menu_pan, t_full_game_wins, t_debug_win, t_baby_mode, t_new_game_dialog_counts_loss]
         for t in tests: await run(t.__name__, t, b)
         await b.close()
     w = max(len(n) for n, _, _ in results)

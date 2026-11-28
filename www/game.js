@@ -19,7 +19,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem('aws.' + k, JSON.stringify(v)); } catch (e) {} }
 };
 // new players start on Draw 3; anyone with saved settings keeps their choice
-const settings = Object.assign({ flavor: 'awesome', mode: 3, autofinish: false, lefty: false, hires: true, sound: true, haptics: true, winnable: false }, LS.get('settings', {}));
+const settings = Object.assign({ flavor: 'awesome', mode: 3, autofinish: false, lefty: false, hires: true, sound: true, haptics: true, winnable: false, baby: false }, LS.get('settings', {}));
 window.Sfx && (Sfx.enabled = settings.sound); window.Haptic && (Haptic.enabled = settings.haptics);
 // card sounds only play while the game is on screen (a background redeal from Settings stays silent)
 const sfx = (n, o) => window.Sfx && (n === 'tap' || current === 'game') && Sfx.play(n, o), buzz = k => window.Haptic && Haptic.buzz(k);
@@ -136,6 +136,7 @@ const Solver = (() => {
     winnable: ([mode, budget]) => { for (let n = 0; n < 400; n++) {
       const d = K.seededDeck(crypto.getRandomValues(new Uint32Array(1))[0]); if (K.solveDeck(d, mode, budget)) return d; } return null; },
     daily: ([date, mode, budget]) => K.dailyDeck(date, mode, budget),
+    easy: ([mode]) => K.easyDeck(mode),
     hint: ([g, budget]) => K.solve(g, budget, true) || null,
   });
   function get() {
@@ -159,13 +160,16 @@ const Solver = (() => {
   return { run };
 })();
 const WIN_BUDGET = 60000, DAILY_BUDGET = 100000, HINT_BUDGET = 40000;
+// the next deal is worked out in the background so New Game is instant; kind = 'winnable' or 'easy' (Baby Mode)
 const prefetch = {};
-function prefetchWinnable(mode) { if (!prefetch[mode]) prefetch[mode] = Solver.run('winnable', [mode, WIN_BUDGET]); }
-async function takeWinnable(mode) {
-  prefetchWinnable(mode);
-  const d = await prefetch[mode]; prefetch[mode] = null; prefetchWinnable(mode);   // have the next one ready
+function prefetchDeal(kind, mode) { const k = kind + mode; if (!prefetch[k]) prefetch[k] = Solver.run(kind, kind === 'easy' ? [mode] : [mode, WIN_BUDGET]); }
+async function takeDeal(kind, mode) {
+  prefetchDeal(kind, mode);
+  const k = kind + mode, d = await prefetch[k]; prefetch[k] = null; prefetchDeal(kind, mode);   // have the next one ready
   return d;
 }
+const prefetchWinnable = mode => prefetchDeal(settings.baby ? 'easy' : 'winnable', mode);
+const wantsSolvedDeal = () => settings.baby || settings.winnable;
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 async function dailyDeck(date, mode) {
   const key = `daily.${date}.d${mode}`, cached = LS.get(key, null);
@@ -196,7 +200,8 @@ async function newGame(kind) {
     if (kind === 'restart' && S && S.deck) { deck = S.deck.slice(); daily = S.daily || null; mode = S.mode; }
     else if (kind === 'daily') { daily = todayStr(); deck = await dailyDeck(daily, mode); if (!deck) daily = null; }
     else if (settings.debugWin) { deck = easyDeck(mode); debug = true; settings.debugWin = false; saveSettings(); renderSettings(); }
-    else if (settings.winnable) deck = await takeWinnable(mode);
+    else if (settings.baby) deck = await takeDeal('easy', mode);        // Baby Mode: easy deals (stays on until turned off)
+    else if (settings.winnable) deck = await takeDeal('winnable', mode);
   } finally { clearTimeout(slow); dealPending = false; }
   deal(deck, daily, mode);
   if (debug) { S.debug = true; save(); updateDailyTag(); }
@@ -216,7 +221,7 @@ function deal(deckIn, daily, mode) {
   undoStack = [];
   setMult(1); shownScore = 0; calloutQ.length = 0;
   save(); render(false, true); updateHud(true); updateDailyTag();
-  if (settings.winnable) prefetchWinnable(S.mode);
+  if (wantsSolvedDeal()) prefetchWinnable(S.mode);
 }
 
 const snap = () => JSON.stringify(S);
@@ -954,7 +959,7 @@ function renderSettings() {
   $('#opt-autofinish').checked = settings.autofinish;
   $('#opt-lefty').checked = settings.lefty;
   $('#opt-hires').checked = settings.hires;
-  $('#opt-sound').checked = settings.sound; $('#opt-haptics').checked = settings.haptics; $('#opt-winnable').checked = settings.winnable;
+  $('#opt-sound').checked = settings.sound; $('#opt-haptics').checked = settings.haptics; $('#opt-winnable').checked = settings.winnable; $('#opt-baby').checked = !!settings.baby;
   $('#opt-debugwin').checked = !!settings.debugWin;
   $('#mode-note').textContent = S && S.started && !S.won && S.mode !== settings.mode ? `Current game stays Draw ${S.mode}; Draw ${settings.mode} starts on your next deal.` : '';
 }
@@ -1046,6 +1051,7 @@ function wire() {
   $('#opt-debugwin').addEventListener('change', e => { settings.debugWin = e.target.checked; saveSettings(); });
   $('#opt-haptics').addEventListener('change', e => { settings.haptics = Haptic.enabled = e.target.checked; saveSettings(); buzz('place'); });
   $('#opt-winnable').addEventListener('change', e => { settings.winnable = e.target.checked; saveSettings(); if (e.target.checked) prefetchWinnable(settings.mode); });
+  $('#opt-baby').addEventListener('change', e => { settings.baby = e.target.checked; saveSettings(); if (e.target.checked) prefetchWinnable(settings.mode); });
   $('#btn-hint').addEventListener('click', showHint);
   wireImgBtn($('#backup-stats'), exportBackup);
   wireImgBtn($('#restore-stats'), importBackup);
@@ -1166,7 +1172,7 @@ Stars.start();
 // splash: the original's AWESOME card, which turns over to become the menu
 show('splash');
 setTimeout(() => show('menu', true), 1300);
-if (settings.winnable) prefetchWinnable(settings.mode);
+if (wantsSolvedDeal()) prefetchWinnable(settings.mode);
 // test hook for the automated test suite; only present when the page is opened with #test
 if (location.hash === '#test') window.__T = { get S() { return S; }, get positions() { return positions; }, get undoLen() { return undoStack.length; },
   get finishing() { return finishing; }, get current() { return current; }, get winActive() { return winActive; }, get U() { return U; }, get stats() { return stats; }, get turning() { return turning; },
