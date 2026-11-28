@@ -27,6 +27,12 @@ A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 
 - Per-mode stats: win rate, streaks, fastest win, fewest moves, best score
 - Saves your game if Android closes the app; the back button returns to the menu
 
+## Android versions
+
+The app installs on Android 5.0 (Lollipop) and newer. It's built for Android 15.
+
+The game runs inside the phone's built-in web viewer (Android System WebView), so in practice that needs to be reasonably up to date: roughly version 87 from late 2020 or newer. On any phone that gets Play Store updates, it updates itself, so in practice anything Android 7 or newer is fine. A very old Android 5 or 6 phone with an outdated WebView would install the app, but the game might not run right.
+
 ## Running
 
 **In a browser:** open `www/index.html` (or serve the folder). Use a phone-sized window.
@@ -65,7 +71,7 @@ git tag v1.3 && git push origin v1.3
 Needs Python with Playwright and Chrome (`pip install playwright`).
 
 ```sh
-python tests/flows.py                          # 35 scripted checks: screens, dialogs, deals, hints, auto-finish, wins, stats, saves, rotation
+python tests/flows.py                          # 62 scripted checks: screens, dialogs, deals, hints, auto-finish, wins, stats, saves, rotation
 python tests/fuzz.py 500 1 portrait 1 0        # random taps/drags/draws/undos/reloads vs an independent rules model
 python tests/fuzz.py 500 2 landscape 3 1       # args: actions seed portrait|landscape draw(1|3) deck-on-left(0|1)
 ```
