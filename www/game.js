@@ -266,7 +266,7 @@ function scoreMove(info, reveals) {
   addPoints(pts);
   // x2 starts with the play after the one that set off the Hot Streak (227k -> 262k in the recording)
   if (hot) { setMult(2); S.x2Runs = 2; sparkleBurst(); }
-  calls.forEach(callout);
+  calls.forEach(t => callout(t));
 }
 function addPoints(pts) {
   S.score = Math.max(0, (S.score || 0) + (pts > 0 ? pts * (S.mult || 1) : pts));
@@ -284,12 +284,19 @@ function updateHud(instant) {
 
 // callouts: text rises from the bar while the rainbow "colorFlare" sprite sweeps in behind it
 const calloutQ = []; let calloutBusy = false;
-function callout(text, onStart) { calloutQ.push([text, onStart]); if (!calloutBusy) nextCallout(); }
+// Callouts queue up; ones that would be stale by the time they show are dropped (at most 2 waiting),
+// except important ones (suits, Winner!, the score, which carry the win show) that always play.
+function callout(text, onStart, important) {
+  if (!important && !onStart) { const waiting = calloutQ.filter(q => !q[2]); if (waiting.length >= 2) calloutQ.splice(calloutQ.indexOf(waiting[0]), 1); }
+  calloutQ.push([text, onStart, important || !!onStart]);
+  if (!calloutBusy) nextCallout();
+}
 function nextCallout() {
   const item = calloutQ.shift(); if (!item) { calloutBusy = false; return; }
   const [text, onStart] = item;
   calloutBusy = true;
-  if (onStart) onStart();
+  setTimeout(nextCallout, 1500);       // scheduled first, so nothing below can stall the queue
+  try { if (typeof onStart === 'function') onStart(); } catch (e) {}
   if (text === 'Hot Streak!') buzz('hot');
   else if (text !== 'Shuffling…' && text !== 'No moves left' && !onStart) buzz('streak');
   const box = $('#callout'), fl = box.querySelector('.flare'), tx = box.querySelector('.ctext');
@@ -299,7 +306,6 @@ function nextCallout() {
               { opacity: .9, offset: .65 }, { opacity: 0, transform: 'translate(4%, -2%) scale(1.02)' }], { duration: 1900, easing: 'ease-out' });
   tx.animate([{ opacity: 0, transform: 'translateY(160%)' }, { opacity: 1, transform: 'translateY(0)', offset: .18 },
               { opacity: 1, offset: .72 }, { opacity: 0 }], { duration: 2000, easing: 'ease-out' });
-  setTimeout(nextCallout, 1500);
 }
 
 // Hot Streak sparkles: glowing white / pink / cyan particles burst from the score and drift up and right
@@ -431,7 +437,7 @@ function legal(src, dst) {
 }
 
 const SUIT_NAMES = ['Diamonds', 'Hearts', 'Spades', 'Clubs'];
-function suitsCompleted(lens) { S.found.forEach((f, i) => { if (f.length === 13 && lens[i] < 13) callout(`${SUIT_NAMES[i]} complete!`); }); }
+function suitsCompleted(lens) { S.found.forEach((f, i) => { if (f.length === 13 && lens[i] < 13) callout(`${SUIT_NAMES[i]} complete!`, null, true); }); }
 function commit(fn, info) {
   const before = snap(), lens = S.found.map(f => f.length);
   fn();
@@ -545,7 +551,7 @@ function runAutoFinish() {
       const c = st[0] === 'tab' ? S.tab[st[1]].pop() : S.waste.pop();
       if (st[0] !== 'tab') S.fan = Math.max(S.waste.length ? 1 : 0, S.fan - 1);
       S.found[st[2]].push(c);
-      if (S.found[st[2]].length === 13) callout(`${SUIT_NAMES[st[2]]} complete!`);
+      if (S.found[st[2]].length === 13) callout(`${SUIT_NAMES[st[2]]} complete!`, null, true);
       S.earned = S.earned || {}; if (!S.earned['f' + c]) { S.earned['f' + c] = true; addPoints(15000); }
     }
     S.moves++; updateHud(); render();
@@ -570,6 +576,7 @@ function win() {
   st.bestScore = Math.max(st.bestScore || 0, S.score);
   LS.set('stats', stats); save();
   $('#btn-autofinish').classList.add('hidden');
+  for (let i = calloutQ.length - 1; i >= 0; i--) if (!calloutQ[i][2]) calloutQ.splice(i, 1);
   callout('Winner!', () => buzz('win'));
   callout(money(S.score), () => setTimeout(winShow, 200));
 }

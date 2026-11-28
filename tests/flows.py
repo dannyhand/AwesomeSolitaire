@@ -321,6 +321,42 @@ async def t_menu_pan(b):
         check('menu pan turns around at the edge of the picture', d[1] == -1 and d[0] < rng, d)
 
 
+PLAY = r"""async (mode) => {
+  const T = window.__T, K = window.KSolver, log = [];
+  let deck = null; for (let n = 0; n < 50 && !deck; n++) { const d = K.seededDeck(1000 + n * 7 + mode); if (K.solveDeck(d, mode, 60000)) deck = d; }
+  T.deal(deck, null, mode); await new Promise(r => setTimeout(r, 2500));
+  const path = K.solveDeck(deck, mode, 60000, true);
+  const S = () => T.S, top = a => a[a.length - 1];
+  let Tl = S().stock.slice().reverse();   // solver talon (waste then stock reversed)
+  for (const u of path) {
+    if (u[0] === 'tf') { const i = u[1]; const t = S().tab[i]; T.doMove({ pile: 'tab', i, j: t.length - 1 }, { pile: 'found', i: (u[2] / 13) | 0 }); }
+    else if (u[0] === 'tt') { const [, a, b, n] = u; T.doMove({ pile: 'tab', i: a, j: S().tab[a].length - n }, { pile: 'tab', i: b }); }
+    else { const c = Tl[u[1] - 1]; let g = 0;
+      while (!(S().waste.length && top(S().waste) === c)) { T.tapStock(); if (++g > 100) return { err: 'cannot reach ' + c, log }; }
+      Tl.splice(u[1] - 1, 1);
+      if (u[0] === 'wf') T.doMove({ pile: 'waste', i: 0 }, { pile: 'found', i: (c / 13) | 0 }); else T.doMove({ pile: 'waste', i: 0 }, { pile: 'tab', i: u[3] }); }
+    await new Promise(r => setTimeout(r, 40));
+  }
+  return { moves: S().moves, found: S().found.map(f => f.length), won: S().won, finishing: T.finishing };
+}"""
+
+
+async def t_full_game_wins(b):
+    # a whole winnable game played move by move through the real game code (the solver picks the moves), so
+    # streak/Solid/Cunning callouts happen along the way, like a real game
+    for mode in [1, 3]:
+        async with App(b, settings={'hires': True, 'sound': True, 'haptics': True, 'mode': mode}) as a:
+            await a.play()
+            await a.ev("window.__co=[]; const tx=document.querySelector('#callout .ctext'); new MutationObserver(()=>__co.push(tx.textContent)).observe(tx,{childList:true,characterData:true,subtree:true})")
+            r = await a.pg.evaluate(PLAY, mode)
+            await a.pg.wait_for_timeout(16000)
+            co = await a.ev("__co")
+            suits = [c for c in co if c.endswith('complete!')]
+            check(f'Draw {mode}: a full real game wins and runs the whole win sequence',
+                  r.get('won') and len(suits) == 4 and 'Winner!' in co and co[-1].startswith('$') and await a.ev("__T.winActive") and not a.errors,
+                  {'result': r, 'callouts': co, 'errors': a.errors})
+
+
 async def t_new_game_dialog_counts_loss(b):
     async with App(b) as a:
         await a.play(); await a.ev("__T.tapStock()")
@@ -337,7 +373,7 @@ async def main():
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
         tests = [t_autofinish_and_win, t_win_newgame_respects_winnable, t_screen_turn_race, t_mode_double_switch, t_stale_hint, t_hints_are_legal,
                  t_restart_and_daily, t_back_button, t_scoring_no_farming, t_settings_persist, t_mode_switch_started_game, t_old_save, t_timer,
-                 t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_menu_pan, t_new_game_dialog_counts_loss]
+                 t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_menu_pan, t_full_game_wins, t_new_game_dialog_counts_loss]
         for t in tests: await run(t.__name__, t, b)
         await b.close()
     w = max(len(n) for n, _, _ in results)
