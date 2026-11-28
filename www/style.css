@@ -36,7 +36,6 @@ img { -webkit-user-drag: none; user-drag: none; }
 #mi-settings { left: calc(160 * var(--u)); top: calc(var(--mt) * var(--u) + 98 * var(--u)); }
 #mi-stats    { left: calc(160 * var(--u)); top: calc(var(--mt) * var(--u) + 176 * var(--u)); }
 #mi-help     { left: calc(160 * var(--u)); top: calc(var(--mt) * var(--u) + 254 * var(--u)); }
-.wolter { position: absolute; width: calc(110 * var(--u)); left: calc(30 * var(--u)); top: calc(var(--mt) * var(--u) + 222 * var(--u)); opacity: .95; }
 .info-btn { position: absolute; width: calc(20 * var(--u)); height: calc(20 * var(--u)); left: calc(75 * var(--u)); top: calc(var(--mt) * var(--u) + 278 * var(--u)); width: calc(24 * var(--u)); height: calc(24 * var(--u));
   background: var(--i-info) center / 100% no-repeat; }
 
@@ -45,7 +44,8 @@ img { -webkit-user-drag: none; user-drag: none; }
 .panel::after { content: ""; position: absolute; inset: 0; background: var(--i-border) center / 100% 100% no-repeat; pointer-events: none; }
 .panel .stage { padding: calc(4vh + 14px + 42 * var(--u)) calc(22 * var(--u)) calc(30 * var(--u)); display: flex; flex-direction: column; align-items: center; }
 .panel .stage.scroll { overflow-y: auto; display: block; touch-action: pan-y; }
-.back { position: absolute; left: calc(5.6vw + 8px - (100vw - 320 * var(--u)) / 2); top: calc(4vh + 8px); width: calc(70 * var(--u)); height: calc(41 * var(--u)); z-index: 2; }
+/* back buttons sit on the screen itself (not in the scrolling content), top-left inside the frame, in every orientation */
+.back { position: absolute; left: calc(5.6vw + 8px); top: calc(4vh + 8px); width: calc(70 * var(--u)); height: calc(41 * var(--u)); z-index: 3; }
 /* screen titles: the original's heavy caps, as text (Handbook, thickened to the art's weight) */
 .title { font-size: calc(var(--title-size, 52) * var(--u)); line-height: .78; font-weight: 500; text-transform: uppercase; color: rgb(233, 255, 204);
   -webkit-text-stroke: calc(var(--title-stroke, 1.6) * var(--u)) rgb(233, 255, 204); paint-order: stroke fill; letter-spacing: .015em;
@@ -160,3 +160,5 @@ img { -webkit-user-drag: none; user-drag: none; }
 #stats .stage { padding-bottom: calc(44 * var(--u)); }
 /* scrollable panels: never squash their items to fit (image-only buttons would shrink to nothing) */
 .panel .stage > * { flex-shrink: 0; }
+.credit { margin-top: calc(4 * var(--u)); }
+.credit a { color: #b4f0ff; text-decoration: underline; }
