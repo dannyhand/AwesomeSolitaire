@@ -14,6 +14,10 @@ const sprName = c => RANKS[c % 13] + SUITS[suitOf(c)];
 // portrait background picture that simply fills the screen.
 const FLAVORS = ['awesome', 'lofi', 'mundane', 'aurora', 'depths'];
 const COVER_BG = new Set(['aurora', 'depths']);
+// Picture flavors share Awesome's card sheet; only their card-back picture is stored (img/back-<id>.jpg) and
+// painted into the sheet when the flavor loads, the same way a Custom Card Back is.
+const SHEET_OF = { aurora: 'awesome', depths: 'awesome' };
+const BACK_ART = { aurora: 'back-aurora.jpg', depths: 'back-depths.jpg' };
 
 const CW = 44, CH = 64;                          // logical card size (original 1x points)
 const colX = i => 3 + i * 45;
@@ -122,11 +126,16 @@ function applyTheme() {
   // card back at (801,0) in a 1024 sheet; card is 88 wide at 2x -> scale sheet so 88px == 100% width
   mc.style.backgroundSize = `${1024 / 88 * 100}% ${1024 / 128 * 100}%`;
   mc.style.backgroundPosition = `${801 / (1024 - 88) * 100}% 0%`;
-  // the plain sheet goes up right away; with a custom card back, the patched copy replaces it when it's ready
-  const plain = IMG(`cards-${f}.png`);
-  useSheet(plain);
-  if (Custom.back) sheetWithBack(plain).then(u => { if (u !== plain && IMG(`cards-${settings.flavor}.png`) === plain && Custom.back) useSheet(u); });
+  // A flavor with its own sheet goes up right away. With a back picture (Custom Card Back, else the flavor's
+  // own), the patched copy goes up when it's ready; until then the previous sheet stays, so the wrong back
+  // never flashes (if patching fails, e.g. on file://, the plain sheet is used).
+  const plain = IMG(`cards-${SHEET_OF[f] || f}.png`);
+  const art = Custom.back || (BACK_ART[f] && IMG(BACK_ART[f]));
+  if (!art) { sheetWant = plain; useSheet(plain); return; }
+  const want = sheetWant = plain + '#' + (Custom.back ? 'custom' + Custom.v : art);
+  sheetWithBack(plain, art, want).then(u => { if (sheetWant === want) useSheet(u); });
 }
+let sheetWant = null;
 function useSheet(u) {
   const sheet = `url(${u})`;
   app.style.setProperty('--sheet', sheet);
@@ -141,9 +150,8 @@ const cardSheet = new Image();
 // game background as a JPEG cropped to the screen's shape.
 const Custom = { back: LS.get('customBack', null), bg: LS.get('customBg', null), v: 0 };
 const sheetCache = {};
-// Copies the card sheet with your picture painted inside the card back's cream border (kept from the flavor).
-function sheetWithBack(plain) {
-  const key = plain + '#' + Custom.v;
+// Copies the card sheet with a picture painted inside the card back's cream border (kept from the flavor).
+function sheetWithBack(plain, art, key) {
   if (sheetCache[key]) return sheetCache[key];
   return sheetCache[key] = new Promise(res => {
     const a = new Image(), b = new Image(); let n = 0;
@@ -162,7 +170,7 @@ function sheetWithBack(plain) {
       } catch (e) { res(plain); }     // e.g. a page opened from file:// can't read canvases back
     };
     a.onload = b.onload = done; a.onerror = b.onerror = () => res(plain);
-    a.src = plain; b.src = Custom.back;
+    a.src = plain; b.src = art;
   });
 }
 function setCustom(kind, dataUrl) {

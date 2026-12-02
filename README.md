@@ -27,7 +27,7 @@ A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 
 ## Features
 
 - Klondike with Draw 1 / Draw 3, tap-to-move and drag-and-drop, unlimited undo, auto-finish
-- Flavors: Awesome, Mundane, Lo-Fi, plus Aurora and Depths (made from my own pictures with `tools/add_flavor.py`)
+- Flavors: Awesome, Mundane, Lo-Fi, plus Aurora and Depths (made from my own pictures with `tools/add_flavor.py`; they share Awesome's card sheet and only store their card-back picture)
 - Parallax star layers that drift and speed up or slow down as you tilt the phone (Settings → Stars in game turns them off in the game)
 - Custom Card Back and Custom Background: pick any picture on the phone and crop it in the app. The card back keeps the flavor's cream border; the pictures are stored on the device (not in backups)
 - Card flip animations and a mystery surprise win animation 
