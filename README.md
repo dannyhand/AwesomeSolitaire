@@ -24,7 +24,7 @@ A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 
 - Flavors: Awesome, Mundane, Lo-Fi, plus Aurora and Depths (made from my own pictures with `tools/add_flavor.py`)
 - Parallax star layers that drift and speed up or slow down as you tilt the phone (Settings → Stars in game turns them off in the game)
 - Custom Card Back and Custom Background: pick any picture on the phone and crop it in the app. The card back keeps the flavor's cream border; the pictures are stored on the device (not in backups)
-- Card flip animations and the bouncing-card win cascade
+- Card flip animations and a mystery surprise win animation 
 - Dollar score with ×2 "Hot Streak!" multiplier (the point values are my guess, not the original's)
 - Per-mode stats: win rate, streaks, fastest win, fewest moves, best score
 - Saves your game if Android closes the app; the back button returns to the menu
