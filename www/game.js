@@ -12,8 +12,8 @@ const sprName = c => RANKS[c % 13] + SUITS[suitOf(c)];
 
 // flavors: the original three, then ones made from your own pictures (tools/add_flavor.py). Those have a
 // portrait background picture that simply fills the screen.
-const FLAVORS = ['awesome', 'lofi', 'mundane', 'aurora'];
-const COVER_BG = new Set(['aurora']);
+const FLAVORS = ['awesome', 'lofi', 'mundane', 'aurora', 'depths'];
+const COVER_BG = new Set(['aurora', 'depths']);
 
 const CW = 44, CH = 64;                          // logical card size (original 1x points)
 const colX = i => 3 + i * 45;
