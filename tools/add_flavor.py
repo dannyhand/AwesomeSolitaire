@@ -1,13 +1,13 @@
 """Adds a flavor made from your own pictures.
 usage: python tools/add_flavor.py <id> "<Label>" <card-back image> <background image> [base flavor, default awesome]
 
-Writes, normal and high-res:
-  www/img/cards-<id>.png  the base flavor's card sheet with your picture inside the card back's border
+Writes:
+  www/img/back-<id>.jpg  the inside of the card back (the game paints it into the base flavor's card sheet)
   www/img/<id>-off.png / <id>-on.png  the Settings button (Lo-Fi's frame with your card back and label)
   www/img/bg-<id>.jpg  the game background (shown filling the screen)
 For high-res mode, upscale the background into www/img/hd/ (see README: tools/upscale.py with x4plus.pth;
 for a soft photo, a light blur first and plain model output give cleaner gradients).
-Then add <id> to FLAVORS in www/game.js and a button to Settings in www/index.html, and run tools/hdlist (see README).
+Then add <id> to FLAVORS, COVER_BG, SHEET_OF and BACK_ART in www/game.js and a button to Settings in www/index.html, and run tools/hdlist (see README).
 """
 import sys, pathlib
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -27,14 +27,8 @@ def rounded_mask(w, h, r, scale=4):
     ImageDraw.Draw(m).rounded_rectangle((0, 0, w * scale - 1, h * scale - 1), r * scale, fill=255)
     return m.resize((w, h), Image.LANCZOS)
 
-# card sheets: the back is 88x128 at (801,0) in 1024-sheet units; its border is ~5.2 units on every side
-for sub, size in [('', 1024), ('hd/', 2560)]:
-    sheet = Image.open(ROOT / 'img' / sub / f'cards-{base}.png').convert('RGBA')
-    k = sheet.width / 1024
-    x, y, w, h = round((801 + 5.2) * k), round(5.2 * k), round(78 * k), round(117.6 * k)
-    art = fit(back, w, h).convert('RGBA')
-    sheet.paste(art, (x, y), rounded_mask(w, h, max(1, round(1.2 * k))))
-    sheet.save(ROOT / 'img' / sub / f'cards-{fid}.png', optimize=True)
+# card back: the inside of the high-res back (195x294; the border is the base flavor's and stays)
+fit(back, 195, 294).save(ROOT / 'img' / f'back-{fid}.jpg', quality=93)
 
 # Settings buttons from Lo-Fi's (plain frame, no sparkles): new card art inside the card, new label
 font_path = str(ROOT / 'fonts' / 'pfhandbookpro-medium.ttf')
