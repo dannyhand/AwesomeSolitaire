@@ -47,4 +47,7 @@ def copyWeb = tasks.register('copyWeb', Sync) {
 }
 preBuild.dependsOn copyWeb
 
-dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+}

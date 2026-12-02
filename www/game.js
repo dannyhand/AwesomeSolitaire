@@ -10,6 +10,11 @@ const rankOf = c => (c % 13) + 1;
 const isRed = c => suitOf(c) < 2;
 const sprName = c => RANKS[c % 13] + SUITS[suitOf(c)];
 
+// flavors: the original three, then ones made from your own pictures (tools/add_flavor.py). Those have a
+// portrait background picture that simply fills the screen.
+const FLAVORS = ['awesome', 'lofi', 'mundane', 'aurora', 'depths'];
+const COVER_BG = new Set(['aurora', 'depths']);
+
 const CW = 44, CH = 64;                          // logical card size (original 1x points)
 const colX = i => 3 + i * 45;
 
@@ -19,7 +24,8 @@ const LS = {
   set(k, v) { try { localStorage.setItem('aws.' + k, JSON.stringify(v)); } catch (e) {} }
 };
 // new players start on Draw 3; anyone with saved settings keeps their choice
-const settings = Object.assign({ flavor: 'awesome', mode: 3, autofinish: false, lefty: false, hires: true, sound: true, haptics: true, winnable: false, baby: false }, LS.get('settings', {}));
+const settings = Object.assign({ flavor: 'awesome', mode: 3, autofinish: false, lefty: false, hires: true, sound: true, haptics: true, winnable: false, baby: false, stars: true }, LS.get('settings', {}));
+if (!FLAVORS.includes(settings.flavor)) settings.flavor = 'awesome';
 window.Sfx && (Sfx.enabled = settings.sound); window.Haptic && (Haptic.enabled = settings.haptics);
 // card sounds only play while the game is on screen (a background redeal from Settings stays silent)
 const sfx = (n, o) => window.Sfx && (n === 'tap' || current === 'game') && Sfx.play(n, o), buzz = k => window.Haptic && Haptic.buzz(k);
@@ -48,11 +54,17 @@ function sizeUp() {
   app.classList.toggle('land', LAND);
   // game background: the original shows the 1024x960 texture at twice the screen width, anchored to the
   // bottom-left (about 48 texels in). Taller screens scale it up just enough to still fill the height.
-  const bw = Math.max(2 * innerWidth, innerHeight * 1024 / 960 + 0.06 * innerWidth);
-  const gb = $('.game-bg'); gb.style.backgroundSize = `${bw}px auto`; gb.style.backgroundPosition = `${(-bw * 48 / 1024).toFixed(1)}px 100%`;
+  sizeBg();
   const fx = $('#fx'); const dpr = devicePixelRatio || 1;
   fx.width = innerWidth * dpr; fx.height = innerHeight * dpr;
   render(true);
+}
+
+function sizeBg() {
+  const gb = $('.game-bg');
+  if (Custom.bg || COVER_BG.has(settings.flavor)) { gb.style.backgroundSize = 'cover'; gb.style.backgroundPosition = 'center'; return; }   // your own picture fills the screen
+  const bw = Math.max(2 * innerWidth, innerHeight * 1024 / 960 + 0.06 * innerWidth);
+  gb.style.backgroundSize = `${bw}px auto`; gb.style.backgroundPosition = `${(-bw * 48 / 1024).toFixed(1)}px 100%`;
 }
 
 // ---------- image buttons with pressed ("-on") art ----------
@@ -99,23 +111,166 @@ function show(id, turn, then) {
 // ---------- theme ----------
 function applyTheme() {
   const f = settings.flavor;
-  const sheet = `url(${IMG(`cards-${f}.png`)})`;
-  app.style.setProperty('--sheet', sheet);
   app.classList.toggle('hd', !!settings.hires);
-  ['awesome', 'mundane', 'lofi'].forEach(n => app.classList.toggle('flavor-' + n, n === f));
-  $$('.face, .slot').forEach(el => el.style.backgroundImage = el.classList.contains('empty-col') ? 'none' : sheet);
-  $('.game-bg').style.backgroundImage = `url(${IMG(`bg-${f}.jpg`)})`;
-  $$('img').forEach(im => { const n = (im.getAttribute('src') || '').replace(/^img\/(hd\/)?/, ''); if (n) im.src = IMG(n); });
+  app.classList.toggle('no-stars', !settings.stars);
+  FLAVORS.forEach(n => app.classList.toggle('flavor-' + n, n === f));
+  $('.game-bg').style.backgroundImage = `url(${Custom.bg || IMG(`bg-${f}.jpg`)})`;
+  sizeBg();
+  $$('img').forEach(im => { const src = im.getAttribute('src') || ''; if (/^img\//.test(src)) im.src = IMG(src.replace(/^img\/(hd\/)?/, '')); });
   $$('[data-img]').forEach(el => setBtnImg(el, el.dataset.img));
   const mc = $('.menu-card-inner');
-  mc.style.backgroundImage = sheet;
-  mc.style.backgroundSize = `${512 * 2.5}% auto`;
   // card back at (801,0) in a 1024 sheet; card is 88 wide at 2x -> scale sheet so 88px == 100% width
   mc.style.backgroundSize = `${1024 / 88 * 100}% ${1024 / 128 * 100}%`;
   mc.style.backgroundPosition = `${801 / (1024 - 88) * 100}% 0%`;
-  cardSheet.src = IMG(`cards-${f}.png`);
+  // the plain sheet goes up right away; with a custom card back, the patched copy replaces it when it's ready
+  const plain = IMG(`cards-${f}.png`);
+  useSheet(plain);
+  if (Custom.back) sheetWithBack(plain).then(u => { if (u !== plain && IMG(`cards-${settings.flavor}.png`) === plain && Custom.back) useSheet(u); });
+}
+function useSheet(u) {
+  const sheet = `url(${u})`;
+  app.style.setProperty('--sheet', sheet);
+  $$('.face, .slot').forEach(el => el.style.backgroundImage = el.classList.contains('empty-col') ? 'none' : sheet);
+  $('.menu-card-inner').style.backgroundImage = sheet;
+  cardSheet.src = u;
 }
 const cardSheet = new Image();
+
+// ---------- custom art (a picture from the phone, cropped in the app) ----------
+// Stored on their own (not in settings), so backups stay small: the inside of the card back as a JPEG, and the
+// game background as a JPEG cropped to the screen's shape.
+const Custom = { back: LS.get('customBack', null), bg: LS.get('customBg', null), v: 0 };
+const sheetCache = {};
+// Copies the card sheet with your picture painted inside the card back's cream border (kept from the flavor).
+function sheetWithBack(plain) {
+  const key = plain + '#' + Custom.v;
+  if (sheetCache[key]) return sheetCache[key];
+  return sheetCache[key] = new Promise(res => {
+    const a = new Image(), b = new Image(); let n = 0;
+    const done = () => {
+      if (++n < 2) return;
+      try {
+        const c = document.createElement('canvas'); c.width = a.naturalWidth; c.height = a.naturalHeight;
+        const k = c.width / 1024, g = c.getContext('2d');
+        g.drawImage(a, 0, 0);
+        // the back is 88x128 at (801,0); its border is about 5.2 sheet px on every side
+        const x = (801 + 5.2) * k, y = 5.2 * k, w = 78 * k, h = 117.6 * k, r = 1.2 * k;
+        g.save(); g.beginPath();
+        if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h);
+        g.clip(); g.clearRect(x, y, w, h); g.drawImage(b, x, y, w, h); g.restore();
+        c.toBlob(bl => res(bl ? URL.createObjectURL(bl) : plain), 'image/png');
+      } catch (e) { res(plain); }     // e.g. a page opened from file:// can't read canvases back
+    };
+    a.onload = b.onload = done; a.onerror = b.onerror = () => res(plain);
+    a.src = plain; b.src = Custom.back;
+  });
+}
+function setCustom(kind, dataUrl) {
+  const key = kind === 'back' ? 'customBack' : 'customBg';
+  try {
+    if (dataUrl) localStorage.setItem('aws.' + key, JSON.stringify(dataUrl)); else localStorage.removeItem('aws.' + key);
+  } catch (e) { customNote("Couldn't save that picture (not enough storage)."); return false; }
+  Custom[kind] = dataUrl; Custom.v++;
+  applyTheme(); renderSettings();
+  return true;
+}
+function customNote(t) { $('#custom-note').textContent = t || ''; }
+
+// Picks an image (the Android wrapper answers the file input with the system picker) and opens the cropper.
+function pickCustom(kind) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = () => { const f = inp.files && inp.files[0]; if (f) openCropper(kind, f); };
+  inp.click();
+}
+// Crop: the frame has the card back's shape (inside the border) or the screen's shape; drag to move, pinch or
+// scroll to zoom. The picture always covers the frame.
+const Crop = { kind: null, img: null, url: null, s: 1, cx: 0, cy: 0, fw: 0, fh: 0, ptrs: new Map(), pinch: null };
+function openCropper(kind, file) {
+  closeCropper();
+  const img = new Image(); Crop.url = URL.createObjectURL(file);
+  img.onload = () => {
+    Crop.kind = kind; Crop.img = img;
+    $('#crop-title').textContent = kind === 'back' ? 'Custom Card Back' : 'Custom Background';
+    const el = $('#crop-img'); el.src = Crop.url;
+    $('#cropper').classList.remove('hidden');
+    layoutCropper(true);
+  };
+  img.onerror = () => { customNote("That file couldn't be opened as a picture."); URL.revokeObjectURL(Crop.url); Crop.url = null; };
+  img.src = Crop.url;
+}
+function closeCropper() {
+  $('#cropper').classList.add('hidden');
+  if (Crop.url) URL.revokeObjectURL(Crop.url);
+  Object.assign(Crop, { kind: null, img: null, url: null, pinch: null }); Crop.ptrs.clear();
+}
+function cropAspect() { return Crop.kind === 'back' ? 78 / 117.6 : innerWidth / innerHeight; }
+function layoutCropper(reset) {
+  if (!Crop.img) return;
+  const view = $('.crop-view').getBoundingClientRect(), A = cropAspect();
+  let fw = view.width * 0.9, fh = fw / A;
+  if (fh > view.height * 0.9) { fh = view.height * 0.9; fw = fh * A; }
+  Crop.fw = fw; Crop.fh = fh;
+  const fr = $('.crop-frame').style;
+  fr.width = fw + 'px'; fr.height = fh + 'px';
+  fr.borderRadius = Crop.kind === 'back' ? `${fw * 0.025}px` : '0';
+  const iw = Crop.img.naturalWidth, ih = Crop.img.naturalHeight;
+  if (reset) { Crop.s = Math.max(fw / iw, fh / ih); Crop.cx = iw / 2; Crop.cy = ih / 2; }
+  drawCropper();
+}
+function drawCropper() {
+  const iw = Crop.img.naturalWidth, ih = Crop.img.naturalHeight, min = Math.max(Crop.fw / iw, Crop.fh / ih);
+  Crop.s = Math.max(min, Math.min(min * 8, Crop.s));
+  const hw = Crop.fw / 2 / Crop.s, hh = Crop.fh / 2 / Crop.s;
+  Crop.cx = Math.max(hw, Math.min(iw - hw, Crop.cx)); Crop.cy = Math.max(hh, Math.min(ih - hh, Crop.cy));
+  const view = $('.crop-view').getBoundingClientRect();
+  const x = view.width / 2 - Crop.cx * Crop.s, y = view.height / 2 - Crop.cy * Crop.s;
+  const st = $('#crop-img').style;
+  st.width = iw + 'px'; st.height = ih + 'px';
+  st.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${Crop.s})`;
+}
+function cropZoom(f, px, py) {          // zoom by f around a point on screen (defaults to the frame center)
+  const view = $('.crop-view').getBoundingClientRect();
+  const ox = (px == null ? view.width / 2 : px - view.left) - view.width / 2, oy = (py == null ? view.height / 2 : py - view.top) - view.height / 2;
+  const ix = Crop.cx + ox / Crop.s, iy = Crop.cy + oy / Crop.s;    // picture point under the fingers stays put
+  Crop.s *= f; Crop.cx = ix - ox / Crop.s; Crop.cy = iy - oy / Crop.s;
+  drawCropper();
+}
+function finishCrop() {
+  const kind = Crop.kind, img = Crop.img; if (!img) return;
+  const sw = Crop.fw / Crop.s, sh = Crop.fh / Crop.s, sx = Crop.cx - sw / 2, sy = Crop.cy - sh / 2;
+  let W, H;
+  if (kind === 'back') { W = 390; H = 588; }                         // 2x the high-res card's inside
+  else { W = Math.round(Math.min(1440, innerWidth * (devicePixelRatio || 1))); H = Math.round(W / cropAspect()); }
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+  g.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+  let url = null;
+  try { url = c.toDataURL('image/jpeg', kind === 'back' ? 0.9 : 0.85); } catch (e) {}
+  closeCropper();
+  if (!url) { customNote("Couldn't read that picture."); return; }
+  if (setCustom(kind, url)) customNote(kind === 'back' ? 'Card back updated.' : 'Background updated.');
+}
+function wireCropper() {
+  const view = $('.crop-view'), pts = Crop.ptrs;
+  view.addEventListener('pointerdown', e => { view.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); Crop.pinch = null; });
+  view.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId); if (!p || !Crop.img) return;
+    if (pts.size === 1) { Crop.cx -= (e.clientX - p.x) / Crop.s; Crop.cy -= (e.clientY - p.y) / Crop.s; p.x = e.clientX; p.y = e.clientY; drawCropper(); return; }
+    p.x = e.clientX; p.y = e.clientY;
+    const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    if (Crop.pinch) {
+      Crop.cx -= (mx - Crop.pinch.mx) / Crop.s; Crop.cy -= (my - Crop.pinch.my) / Crop.s;   // two-finger drag pans too
+      cropZoom(d / Crop.pinch.d, mx, my);
+    }
+    Crop.pinch = { d, mx, my };
+  });
+  const up = e => { pts.delete(e.pointerId); Crop.pinch = null; };
+  view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+  view.addEventListener('wheel', e => { e.preventDefault(); cropZoom(Math.exp(-e.deltaY / 400), e.clientX, e.clientY); }, { passive: false });
+  $('#crop-cancel').addEventListener('click', () => { sfx('tap'); closeCropper(); });
+  $('#crop-ok').addEventListener('click', () => { sfx('tap'); finishCrop(); });
+  addEventListener('resize', () => layoutCropper(false));
+}
 
 // ---------- game state ----------
 let S = null;          // current game
@@ -961,6 +1116,12 @@ function renderSettings() {
   $('#opt-hires').checked = settings.hires;
   $('#opt-sound').checked = settings.sound; $('#opt-haptics').checked = settings.haptics; $('#opt-winnable').checked = settings.winnable; $('#opt-baby').checked = !!settings.baby;
   $('#opt-debugwin').checked = !!settings.debugWin;
+  $('#opt-stars').checked = settings.stars !== false;
+  [['back', Custom.back], ['bg', Custom.bg]].forEach(([k, u]) => {
+    const row = $(`.custom-row[data-custom="${k}"]`);
+    row.querySelector('.thumb').style.backgroundImage = u ? `url(${u})` : 'none';
+    row.classList.toggle('set', !!u);
+  });
   $('#mode-note').textContent = S && S.started && !S.won && S.mode !== settings.mode ? `Current game stays Draw ${S.mode}; Draw ${settings.mode} starts on your next deal.` : '';
 }
 function renderStats() {
@@ -1048,6 +1209,13 @@ function wire() {
   $('#opt-lefty').addEventListener('change', e => { settings.lefty = e.target.checked; saveSettings(); });
   $('#opt-hires').addEventListener('change', e => { settings.hires = e.target.checked; saveSettings(); applyTheme(); renderSettings(); });
   $('#opt-sound').addEventListener('change', e => { settings.sound = Sfx.enabled = e.target.checked; saveSettings(); });
+  $('#opt-stars').addEventListener('change', e => { settings.stars = e.target.checked; saveSettings(); applyTheme(); });
+  $$('.custom-row').forEach(row => {
+    const k = row.dataset.custom;
+    row.querySelector('.pick').addEventListener('click', () => { sfx('tap'); customNote(''); pickCustom(k); });
+    row.querySelector('.clear').addEventListener('click', () => { sfx('tap'); if (setCustom(k, null)) customNote(k === 'back' ? 'Card back reset.' : 'Background reset.'); });
+  });
+  wireCropper();
   $('#opt-debugwin').addEventListener('change', e => { settings.debugWin = e.target.checked; saveSettings(); });
   $('#opt-haptics').addEventListener('change', e => { settings.haptics = Haptic.enabled = e.target.checked; saveSettings(); buzz('place'); });
   $('#opt-winnable').addEventListener('change', e => { settings.winnable = e.target.checked; saveSettings(); if (e.target.checked) prefetchWinnable(settings.mode); });
@@ -1121,6 +1289,7 @@ const Stars = (() => {
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
     if (current === 'menu') panMenu(dt);
     const scr = $('#' + current); if (!scr || !scr.querySelector('.stars')) return;
+    if (current === 'game' && (!settings.stars || settings.flavor === 'mundane')) return;    // stars are hidden there
     ang += dt * 0.05 * Math.sin(t / 23000);                 // direction wanders slowly around the screen
     const dx = Math.cos(ang), dy = Math.sin(ang);
     // ease the raw sensor reading (removes jitter), then ease the speed toward its target
@@ -1131,8 +1300,8 @@ const Stars = (() => {
       smooth[k] += smooth[v] * dt;
     }
     const along = smooth.x * dx + smooth.y * dy;             // tilting toward the motion speeds it up
-    // continuous curve: full tilt against = 1/4 speed, level = 1x, full tilt with = 4x; never fully stops
-    const target = Math.pow(4, along);
+    // continuous curve: full tilt against = 1/2 speed, level = 1x, full tilt with = 2x; never fully stops
+    const target = Math.pow(2, along);
     speedMult += (target - speedMult) * ease(0.7);           // ~0.7s glide between speeds
     const mult = speedMult;
     // tilting across the drift slides the stars sideways (eased with the tilt), like they're rolling downhill
@@ -1153,6 +1322,7 @@ const Stars = (() => {
 // Android back button hook (called from the native wrapper); returns true if handled
 window.androidBack = function () {
   if (!$('#dialog').classList.contains('hidden')) { closeDialog(); return true; }
+  if (!$('#cropper').classList.contains('hidden')) { closeCropper(); return true; }
   if (current === 'splash') return true;
   if (current !== 'menu') { stopFx(); show('menu', true); return true; }
   return false;
@@ -1176,5 +1346,5 @@ if (wantsSolvedDeal()) prefetchWinnable(settings.mode);
 // test hook for the automated test suite; only present when the page is opened with #test
 if (location.hash === '#test') window.__T = { get S() { return S; }, get positions() { return positions; }, get undoLen() { return undoStack.length; },
   get finishing() { return finishing; }, get current() { return current; }, get winActive() { return winActive; }, get U() { return U; }, get stats() { return stats; }, get turning() { return turning; },
-  settings, autoTarget, cardsAt, legal, doMove, tapStock, undo, newGame, deal, dealing, layoutGeo, solvePlan, heuristicHint, show };
+  settings, Custom, setCustom, openCropper, finishCrop, Crop, autoTarget, cardsAt, legal, doMove, tapStock, undo, newGame, deal, dealing, layoutGeo, solvePlan, heuristicHint, show };
 })();

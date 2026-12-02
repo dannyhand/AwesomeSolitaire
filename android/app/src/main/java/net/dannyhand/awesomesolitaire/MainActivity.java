@@ -14,6 +14,8 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
 import android.webkit.JavascriptInterface;
 import android.content.Context;
 import android.content.Intent;
@@ -68,6 +70,18 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        // <input type="file"> (custom card back / background) opens the system picture picker
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                try { startActivityForResult(i, REQ_IMAGE); }
+                catch (Exception e) { fileCb = null; cb.onReceiveValue(null); }
+                return true;
+            }
+        });
         web.addJavascriptInterface(new Haptics(this), "AndroidHaptics");
         web.addJavascriptInterface(new Files(), "AndroidFiles");
         setContentView(web);
@@ -107,8 +121,9 @@ public class MainActivity extends Activity {
     }
 
     // ---------- stats backup / restore through the system file picker ----------
-    private static final int REQ_SAVE = 41, REQ_OPEN = 42;
+    private static final int REQ_SAVE = 41, REQ_OPEN = 42, REQ_IMAGE = 43;
     private String pendingSave = null;
+    private ValueCallback<Uri[]> fileCb = null;
 
     class Files {
         @JavascriptInterface
@@ -131,9 +146,40 @@ public class MainActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation")
+    // The game's web view can't decode HEIC/HEIF (what some phone cameras save). Android 9+ can, so those are
+    // converted to a JPEG in the cache first. Everything else (JPEG, PNG, GIF, WebP, BMP, AVIF...) is passed through.
+    private Uri webReadable(Uri uri) {
+        try {
+            String type = getContentResolver().getType(uri);
+            String name = uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment().toLowerCase();
+            boolean heif = (type != null && (type.contains("heic") || type.contains("heif"))) || name.endsWith(".heic") || name.endsWith(".heif");
+            if (!heif || Build.VERSION.SDK_INT < 28) return uri;
+            android.graphics.ImageDecoder.Source src = android.graphics.ImageDecoder.createSource(getContentResolver(), uri);
+            android.graphics.Bitmap bmp = android.graphics.ImageDecoder.decodeBitmap(src, (dec, info, s) -> {
+                int w = info.getSize().getWidth(), h = info.getSize().getHeight(), m = Math.max(w, h);
+                if (m > 4096) dec.setTargetSize(w * 4096 / m, h * 4096 / m);
+                dec.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+            java.io.File out = new java.io.File(getCacheDir(), "picked.jpg");
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, fo);
+            }
+            return androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".files", out);
+        } catch (Exception e) {
+            return uri;
+        }
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_IMAGE) {
+            Uri[] picked = WebChromeClient.FileChooserParams.parseResult(res, data);
+            if (picked != null && picked.length > 0) picked[0] = webReadable(picked[0]);
+            if (fileCb != null) fileCb.onReceiveValue(picked);
+            fileCb = null;
+            return;
+        }
         Uri uri = (res == RESULT_OK && data != null) ? data.getData() : null;
         if (req == REQ_SAVE) {
             boolean ok = false;

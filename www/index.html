@@ -42,6 +42,14 @@
         <button class="opt" data-flavor="lofi"></button>
         <button class="opt" data-flavor="mundane"></button>
       </div>
+      <div class="opts more-flavors">
+        <button class="opt" data-flavor="aurora"></button>
+        <button class="opt" data-flavor="depths"></button>
+      </div>
+      <h2 class="label">Custom art</h2>
+      <div class="custom-row" data-custom="back"><span class="custom-name">Custom Card Back</span><div class="thumb thumb-back"></div><button class="txtbtn pick">Choose</button><button class="txtbtn clear">Reset</button></div>
+      <div class="custom-row" data-custom="bg"><span class="custom-name">Custom Background</span><div class="thumb thumb-bg"></div><button class="txtbtn pick">Choose</button><button class="txtbtn clear">Reset</button></div>
+      <p class="note" id="custom-note"></p>
       <h2 class="label">Game mode</h2>
       <div class="opts">
         <button class="opt" data-mode="1"></button>
@@ -51,6 +59,7 @@
       <label class="toggle"><input type="checkbox" id="opt-autofinish"> <span>Auto-finish automatically</span></label>
       <label class="toggle"><input type="checkbox" id="opt-lefty"> <span>Deck on the left</span></label>
       <label class="toggle"><input type="checkbox" id="opt-hires"> <span>High-resolution art</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-stars"> <span>Stars in game</span></label>
       <label class="toggle"><input type="checkbox" id="opt-winnable"> <span>Winnable deals only</span></label>
       <label class="toggle"><input type="checkbox" id="opt-sound"> <span>Sound effects</span></label>
       <label class="toggle"><input type="checkbox" id="opt-haptics"> <span>Haptics</span></label>
@@ -118,6 +127,14 @@
     <button id="btn-autofinish" class="imgbtn wide hidden" data-img="autofinish-off" data-img-on="autofinish-on"></button>
     <canvas id="fx"></canvas>
   </section>
+
+  <!-- ===== CROPPER (custom card back / background) ===== -->
+  <div id="cropper" class="hidden">
+    <div class="crop-title" id="crop-title"></div>
+    <div class="crop-view"><img id="crop-img" alt=""><div class="crop-frame"></div></div>
+    <p class="crop-tip">Drag to move · pinch to zoom</p>
+    <div class="crop-btns"><button class="txtbtn" id="crop-cancel">Cancel</button><button class="txtbtn" id="crop-ok">Use</button></div>
+  </div>
 
   <!-- ===== DIALOG ===== -->
   <div id="dialog" class="hidden">
