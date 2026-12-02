@@ -6,6 +6,12 @@ A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 
 >
 > Card sound: ["card-slide" by bapttx](https://freesound.org/s/843344/) (Freesound), CC0 1.0. It's used for every card and menu sound (`www/sound-data.js`).
 
+<p align="center">
+  <img src="docs/screenshot-menu.jpg" alt="Main menu" width="30%">
+  <img src="docs/screenshot-game.jpg" alt="A game of Draw 3 in progress" width="30%">
+  <img src="docs/screenshot-settings.jpg" alt="Settings" width="30%">
+</p>
+
 ## Layout
 
 | Path | What |
