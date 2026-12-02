@@ -15,12 +15,13 @@ A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 
 | `www/img/hd/` | AI-upscaled versions (Real-ESRGAN) for 1440p screens. Toggle: Settings → High-resolution art |
 | `android/` | Android Studio / Gradle project. `www/` is copied into the APK's assets at build time |
 | `tools/convert.py` | Decodes an IPA's `.app` folder (CgBI PNGs, PVRTC `.pvr`, binary plists) |
+| `tools/add_flavor.py` | Makes a new flavor (card sheet, Settings button, background) from a card-back picture and a background picture |
 | `tools/upscale.py` | Alpha-aware, colour-preserving Real-ESRGAN upscaler used to make `img/hd/` |
 
 ## Features
 
 - Klondike with Draw 1 / Draw 3, tap-to-move and drag-and-drop, unlimited undo, auto-finish
-- Three flavors: Awesome, Mundane, Lo-Fi
+- Flavors: Awesome, Mundane, Lo-Fi, plus Aurora (made from my own pictures with `tools/add_flavor.py`)
 - Parallax star layers that drift and speed up or slow down as you tilt the phone (Settings → Stars in game turns them off in the game)
 - Custom Card Back and Custom Background: pick any picture on the phone and crop it in the app. The card back keeps the flavor's cream border; the pictures are stored on the device (not in backups)
 - Card flip animations and the bouncing-card win cascade

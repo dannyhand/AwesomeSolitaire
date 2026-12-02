@@ -188,3 +188,5 @@ img { -webkit-user-drag: none; user-drag: none; }
 .crop-tip { font-size: calc(12 * var(--u)); opacity: .75; margin: 0 0 calc(8 * var(--u)); }
 .crop-btns { display: flex; gap: calc(10 * var(--u)); margin-bottom: calc(18 * var(--u)); }
 .crop-btns .txtbtn { width: calc(120 * var(--u)); height: calc(40 * var(--u)); font-size: calc(16 * var(--u)); }
+/* flavors past the original three fill a second row from the left, under Awesome */
+.opts.more-flavors { width: calc(276 * var(--u)); justify-content: flex-start; margin-top: calc(6 * var(--u)); }

@@ -10,6 +10,11 @@ const rankOf = c => (c % 13) + 1;
 const isRed = c => suitOf(c) < 2;
 const sprName = c => RANKS[c % 13] + SUITS[suitOf(c)];
 
+// flavors: the original three, then ones made from your own pictures (tools/add_flavor.py). Those have a
+// portrait background picture that simply fills the screen.
+const FLAVORS = ['awesome', 'lofi', 'mundane', 'aurora'];
+const COVER_BG = new Set(['aurora']);
+
 const CW = 44, CH = 64;                          // logical card size (original 1x points)
 const colX = i => 3 + i * 45;
 
@@ -20,6 +25,7 @@ const LS = {
 };
 // new players start on Draw 3; anyone with saved settings keeps their choice
 const settings = Object.assign({ flavor: 'awesome', mode: 3, autofinish: false, lefty: false, hires: true, sound: true, haptics: true, winnable: false, baby: false, stars: true }, LS.get('settings', {}));
+if (!FLAVORS.includes(settings.flavor)) settings.flavor = 'awesome';
 window.Sfx && (Sfx.enabled = settings.sound); window.Haptic && (Haptic.enabled = settings.haptics);
 // card sounds only play while the game is on screen (a background redeal from Settings stays silent)
 const sfx = (n, o) => window.Sfx && (n === 'tap' || current === 'game') && Sfx.play(n, o), buzz = k => window.Haptic && Haptic.buzz(k);
@@ -56,7 +62,7 @@ function sizeUp() {
 
 function sizeBg() {
   const gb = $('.game-bg');
-  if (Custom.bg) { gb.style.backgroundSize = 'cover'; gb.style.backgroundPosition = 'center'; return; }   // your own picture fills the screen
+  if (Custom.bg || COVER_BG.has(settings.flavor)) { gb.style.backgroundSize = 'cover'; gb.style.backgroundPosition = 'center'; return; }   // your own picture fills the screen
   const bw = Math.max(2 * innerWidth, innerHeight * 1024 / 960 + 0.06 * innerWidth);
   gb.style.backgroundSize = `${bw}px auto`; gb.style.backgroundPosition = `${(-bw * 48 / 1024).toFixed(1)}px 100%`;
 }
@@ -107,7 +113,7 @@ function applyTheme() {
   const f = settings.flavor;
   app.classList.toggle('hd', !!settings.hires);
   app.classList.toggle('no-stars', !settings.stars);
-  ['awesome', 'mundane', 'lofi'].forEach(n => app.classList.toggle('flavor-' + n, n === f));
+  FLAVORS.forEach(n => app.classList.toggle('flavor-' + n, n === f));
   $('.game-bg').style.backgroundImage = `url(${Custom.bg || IMG(`bg-${f}.jpg`)})`;
   sizeBg();
   $$('img').forEach(im => { const src = im.getAttribute('src') || ''; if (/^img\//.test(src)) im.src = IMG(src.replace(/^img\/(hd\/)?/, '')); });
