@@ -1300,8 +1300,8 @@ const Stars = (() => {
       smooth[k] += smooth[v] * dt;
     }
     const along = smooth.x * dx + smooth.y * dy;             // tilting toward the motion speeds it up
-    // continuous curve: full tilt against = 1/4 speed, level = 1x, full tilt with = 4x; never fully stops
-    const target = Math.pow(4, along);
+    // continuous curve: full tilt against = 1/2 speed, level = 1x, full tilt with = 2x; never fully stops
+    const target = Math.pow(2, along);
     speedMult += (target - speedMult) * ease(0.7);           // ~0.7s glide between speeds
     const mult = speedMult;
     // tilting across the drift slides the stars sideways (eased with the tilt), like they're rolling downhill
