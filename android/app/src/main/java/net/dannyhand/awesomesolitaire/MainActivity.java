@@ -146,11 +146,37 @@ public class MainActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation")
+    // The game's web view can't decode HEIC/HEIF (what some phone cameras save). Android 9+ can, so those are
+    // converted to a JPEG in the cache first. Everything else (JPEG, PNG, GIF, WebP, BMP, AVIF...) is passed through.
+    private Uri webReadable(Uri uri) {
+        try {
+            String type = getContentResolver().getType(uri);
+            String name = uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment().toLowerCase();
+            boolean heif = (type != null && (type.contains("heic") || type.contains("heif"))) || name.endsWith(".heic") || name.endsWith(".heif");
+            if (!heif || Build.VERSION.SDK_INT < 28) return uri;
+            android.graphics.ImageDecoder.Source src = android.graphics.ImageDecoder.createSource(getContentResolver(), uri);
+            android.graphics.Bitmap bmp = android.graphics.ImageDecoder.decodeBitmap(src, (dec, info, s) -> {
+                int w = info.getSize().getWidth(), h = info.getSize().getHeight(), m = Math.max(w, h);
+                if (m > 4096) dec.setTargetSize(w * 4096 / m, h * 4096 / m);
+                dec.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+            java.io.File out = new java.io.File(getCacheDir(), "picked.jpg");
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, fo);
+            }
+            return androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".files", out);
+        } catch (Exception e) {
+            return uri;
+        }
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == REQ_IMAGE) {
-            if (fileCb != null) fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            Uri[] picked = WebChromeClient.FileChooserParams.parseResult(res, data);
+            if (picked != null && picked.length > 0) picked[0] = webReadable(picked[0]);
+            if (fileCb != null) fileCb.onReceiveValue(picked);
             fileCb = null;
             return;
         }

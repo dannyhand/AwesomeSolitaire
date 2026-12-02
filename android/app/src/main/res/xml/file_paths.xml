@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the cache folder, for pictures converted from HEIC before the game reads them -->
+<paths><cache-path name="cache" path="." /></paths>
