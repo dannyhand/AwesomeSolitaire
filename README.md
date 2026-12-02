@@ -21,7 +21,8 @@ A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 
 
 - Klondike with Draw 1 / Draw 3, tap-to-move and drag-and-drop, unlimited undo, auto-finish
 - Three flavors: Awesome, Mundane, Lo-Fi
-- Parallax star layers that drift and speed up or slow down as you tilt the phone
+- Parallax star layers that drift and speed up or slow down as you tilt the phone (Settings → Stars in game turns them off in the game)
+- Custom Card Back and Custom Background: pick any picture on the phone and crop it in the app. The card back keeps the flavor's cream border; the pictures are stored on the device (not in backups)
 - Card flip animations and the bouncing-card win cascade
 - Dollar score with ×2 "Hot Streak!" multiplier (the point values are my guess, not the original's)
 - Per-mode stats: win rate, streaks, fastest win, fewest moves, best score
@@ -71,7 +72,7 @@ git tag v1.3 && git push origin v1.3
 Needs Python with Playwright and Chrome (`pip install playwright`).
 
 ```sh
-python tests/flows.py                          # 62 scripted checks: screens, dialogs, deals, hints, auto-finish, wins, stats, saves, rotation
+python tests/flows.py                          # 71 scripted checks: screens, dialogs, deals, hints, auto-finish, wins, stats, saves, rotation
 python tests/fuzz.py 500 1 portrait 1 0        # random taps/drags/draws/undos/reloads vs an independent rules model
 python tests/fuzz.py 500 2 landscape 3 1       # args: actions seed portrait|landscape draw(1|3) deck-on-left(0|1)
 ```

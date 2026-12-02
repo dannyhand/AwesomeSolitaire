@@ -14,6 +14,8 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
 import android.webkit.JavascriptInterface;
 import android.content.Context;
 import android.content.Intent;
@@ -68,6 +70,18 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        // <input type="file"> (custom card back / background) opens the system picture picker
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                try { startActivityForResult(i, REQ_IMAGE); }
+                catch (Exception e) { fileCb = null; cb.onReceiveValue(null); }
+                return true;
+            }
+        });
         web.addJavascriptInterface(new Haptics(this), "AndroidHaptics");
         web.addJavascriptInterface(new Files(), "AndroidFiles");
         setContentView(web);
@@ -107,8 +121,9 @@ public class MainActivity extends Activity {
     }
 
     // ---------- stats backup / restore through the system file picker ----------
-    private static final int REQ_SAVE = 41, REQ_OPEN = 42;
+    private static final int REQ_SAVE = 41, REQ_OPEN = 42, REQ_IMAGE = 43;
     private String pendingSave = null;
+    private ValueCallback<Uri[]> fileCb = null;
 
     class Files {
         @JavascriptInterface
@@ -134,6 +149,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_IMAGE) {
+            if (fileCb != null) fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            fileCb = null;
+            return;
+        }
         Uri uri = (res == RESULT_OK && data != null) ? data.getData() : null;
         if (req == REQ_SAVE) {
             boolean ok = false;

@@ -421,12 +421,68 @@ async def t_new_game_dialog_counts_loss(b):
         check('a played game counts once', st['1']['played'] == 1, st['1'])
 
 
+async def t_custom_art(b):
+    """Custom card back / background through the real picker and cropper, served over http (file:// pages can't read canvases back)."""
+    import http.server, threading, functools, tempfile, struct, zlib
+    www = str(pathlib.Path(__file__).resolve().parent.parent / 'www')
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=www))
+    srv.RequestHandlerClass.log_message = lambda *a: None
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    # a 300x200 solid red PNG to pick
+    raw = b''.join(b'\x00' + b'\xff\x00\x00' * 300 for _ in range(200))
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 300, 200, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+    pic = pathlib.Path(tempfile.mkdtemp()) / 'red.png'; pic.write_bytes(png)
+    ctx = await b.new_context(viewport={'width': 412, 'height': 915}, has_touch=True)
+    try:
+        pg = await ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+        await pg.goto(f'http://127.0.0.1:{srv.server_port}/index.html#test'); await pg.wait_for_timeout(2400)
+        await pg.evaluate("__T.show('settings')"); await pg.wait_for_timeout(300)
+        for kind in ['back', 'bg']:
+            async with pg.expect_file_chooser() as fc:
+                await pg.click(f'.custom-row[data-custom="{kind}"] .pick')
+            await (await fc.value).set_files(str(pic)); await pg.wait_for_timeout(400)
+            check(f'custom {kind}: picking a picture opens the cropper', await pg.is_visible('#cropper'))
+            await pg.click('#crop-ok'); await pg.wait_for_timeout(1200)
+        check('custom art: both pictures saved and the cropper closed',
+              await pg.evaluate("!!(JSON.parse(localStorage.getItem('aws.customBack')) && JSON.parse(localStorage.getItem('aws.customBg')))") and not await pg.is_visible('#cropper'))
+        # the card back's inside is the picture (red) and the flavor's cream border is kept
+        px = await pg.evaluate("""new Promise(r => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height;
+            const g = c.getContext('2d'); g.drawImage(i, 0, 0); const k = i.width / 1024; r([Array.from(g.getImageData((801 + 44) * k, 64 * k, 1, 1).data), Array.from(g.getImageData((801 + 2) * k, 64 * k, 1, 1).data)]) };
+            i.src = __T.Custom && getComputedStyle(document.getElementById('app')).getPropertyValue('--sheet').trim().slice(4, -1); })""")
+        inside, border = px
+        check('custom back: card sheet shows the picture inside the original border', inside[0] > 200 and inside[1] < 60 and border[1] > 200, px)
+        check('custom background: used on the game screen', 'data:image/jpeg' in await pg.evaluate("document.querySelector('.game-bg').style.backgroundImage"))
+        await pg.reload(); await pg.wait_for_timeout(2400)
+        check('custom art: still there after restarting', await pg.evaluate("!!(__T.Custom.back && __T.Custom.bg)"))
+        await pg.evaluate("__T.show('settings')"); await pg.wait_for_timeout(300)
+        await pg.click('.custom-row[data-custom="back"] .clear'); await pg.click('.custom-row[data-custom="bg"] .clear'); await pg.wait_for_timeout(300)
+        sheet = await pg.evaluate("getComputedStyle(document.getElementById('app')).getPropertyValue('--sheet')")
+        check('custom art: Reset goes back to the flavor art', 'cards-awesome.png' in sheet and 'bg-awesome' in await pg.evaluate("document.querySelector('.game-bg').style.backgroundImage")
+              and await pg.evaluate("localStorage.getItem('aws.customBack') === null && localStorage.getItem('aws.customBg') === null"), sheet)
+        check('no page errors (custom art)', not errs, errs)
+    finally:
+        await ctx.close(); srv.shutdown()
+
+
+async def t_stars_toggle(b):
+    async with App(b) as a:
+        await a.play()
+        on = await a.ev("getComputedStyle(document.querySelector('#game .stars')).display")
+        await a.ev("__T.show('settings')"); await a.pg.wait_for_timeout(300)
+        checked = await a.ev("document.getElementById('opt-stars').checked")
+        await a.pg.click('#opt-stars'); await a.ev("__T.show('game')"); await a.pg.wait_for_timeout(300)
+        off = await a.ev("getComputedStyle(document.querySelector('#game .stars')).display")
+        menu = await a.ev("(__T.show('menu'), getComputedStyle(document.querySelector('#menu .stars')).display)")
+        check('Stars in game: on by default; turning it off hides only the game stars', checked and on != 'none' and off == 'none' and menu != 'none', [checked, on, off, menu])
+
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome')
         tests = [t_autofinish_and_win, t_win_newgame_respects_winnable, t_screen_turn_race, t_mode_double_switch, t_stale_hint, t_hints_are_legal,
                  t_restart_and_daily, t_back_button, t_scoring_no_farming, t_settings_persist, t_mode_switch_started_game, t_old_save, t_timer,
-                 t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_menu_pan, t_full_game_wins, t_debug_win, t_baby_mode, t_new_game_dialog_counts_loss]
+                 t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_menu_pan, t_full_game_wins, t_debug_win, t_baby_mode, t_new_game_dialog_counts_loss, t_custom_art, t_stars_toggle]
         for t in tests: await run(t.__name__, t, b)
         await b.close()
     w = max(len(n) for n, _, _ in results)
