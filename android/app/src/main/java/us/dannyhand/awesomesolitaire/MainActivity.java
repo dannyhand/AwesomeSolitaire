@@ -1,4 +1,4 @@
-package net.dannyhand.awesomesolitaire;
+package us.dannyhand.awesomesolitaire;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
