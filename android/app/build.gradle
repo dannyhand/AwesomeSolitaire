@@ -9,10 +9,10 @@ if (ksFile.exists()) ksFile.withInputStream { ks.load(it) }
 def sig = { k, env -> ks.getProperty(k) ?: System.getenv(env) }
 
 android {
-    namespace 'net.dannyhand.awesomesolitaire'
+    namespace 'us.dannyhand.awesomesolitaire'
     compileSdk 35
     defaultConfig {
-        applicationId 'net.dannyhand.awesomesolitaire'
+        applicationId 'us.dannyhand.awesomesolitaire'
         minSdk 21
         targetSdk 35
         // CI passes VERSION_CODE / VERSION_NAME from the release tag; local builds use these defaults
