@@ -12,6 +12,11 @@ A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 
   <img src="docs/screenshot-settings.jpg" alt="Settings" width="30%">
 </p>
 
+## Download
+- Android: Get the latest .apk from [Releases](https://github.com/dannyhand/AwesomeSolitaire/releases)
+- Optional for Android: [Add Awesome Solitaire to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22us.dannyhand.awesomesolitaire%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fdannyhand%2FAwesomeSolitaire%22%2C%22author%22%3A%22dannyhand%22%2C%22name%22%3A%22Awesome%20Solitaire%22%7D)
+- Browser version: Get the latest -web.zip from [Releases](https://github.com/dannyhand/AwesomeSolitaire/releases)
+
 ## Layout
 
 | Path | What |
