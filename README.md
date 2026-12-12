@@ -1,4 +1,9 @@
-# Awesome Solitaire (Web and Android rebuild)
+<p align="center">
+  <img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="128" height="128" alt="Awesome Solitaire App Icon">
+</p>
+
+<h1 align="center">Awesome Solitaire</h1>
+<p align="center">(Web and Android Rebuild)</p>
 
 A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 2010), made from the art inside my own backed-up IPA (`net.woltergroup.tgd.DiscoSolitaire` v1.1). The original game code was compiled for iOS and can't run on Android, so the Klondike game is rewritten in HTML/JS around the original art and wrapped in a small native Android WebView app.
 
