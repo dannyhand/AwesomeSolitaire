@@ -25,19 +25,21 @@ function gameContext(options = {}) {
     settings: { mode: 3, winnable: true, baby: false, ...options.settings },
     S: previous,
     dealPending: false,
-    setTimeout: () => 1,
-    clearTimeout: () => {},
-    takeDeal: async () => options.result ?? null,
-    dailyDeck: async () => options.result ?? null,
-    todayStr: () => '2026-12-26',
+    setTimeout: () => 1,   // nothing that waits ever runs
+    clearTimeout: () => {},   // doesn't matter here
+    takeDeal: async () => options.result ?? null,   // every new deal is `result`
+    dailyDeck: async () => options.result ?? null,   // (the same)
+    todayStr: () => '2026-12-26',   // the date is fixed
+    // notes the deal and puts a new game on the table
     deal: (deck, daily, mode, verified, winningPath) => {
       calls.deals.push({ deck, daily, mode, verified, winningPath });
       context.S = { mode, started: false };
     },
     WIN_BUDGET: 60000, DAILY_BUDGET: 100000,
-    Solver: { run: async () => options.pathResult ?? null },
-    console: { error: () => {} },
-    dialog: (...args) => calls.dialogs.push(args),
+    Solver: { run: async () => options.pathResult ?? null },   // answers `pathResult`
+    console: { error: () => {} },   // keeps errors out of the output
+    dialog: (...args) => calls.dialogs.push(args),   // keeps the dialogs opened
+    // these don't matter here, so they do nothing
     closeDialog: () => {},
     saveSettings: () => {},
     renderSettings: () => {},
@@ -59,9 +61,10 @@ function recoveryContext(responses) {
     Math: math, WIN_BUDGET: 60000, DAILY_BUDGET: 100000,
     settings: { winnable: true, winningHints: true, baby: false },
     window: { KSolver: solver },
-    LS: { get: (key, fallback) => cache.has(key) ? cache.get(key) : fallback, set: (key, value) => cache.set(key, value) },
-    Solver: { run: async (...args) => { calls.push(args); return responses.shift() ?? null; } },
-    console: { warn: (...args) => warnings.push(args) },
+    // LS: saved data that only lasts for this test
+    LS: { get: (key, fallback) => cache.has(key) ? cache.get(key) : fallback, set: (key, value) => cache.set(key, value) },   // read; write
+    Solver: { run: async (...args) => { calls.push(args); return responses.shift() ?? null; } },   // notes what it was asked and gives the next answer
+    console: { warn: (...args) => warnings.push(args) },   // keeps the warnings
   };
   vm.runInNewContext(
     section('const recoveryDeals = {', '\nlet dealPending = false;') +
@@ -161,7 +164,7 @@ test('every recovery deal and suit variation wins through the game rules in both
     for (let index = 0; index < 4; index++) {
       for (const red of [.1, .9]) for (const black of [.1, .9]) for (const colors of [.1, .9]) {
         const values = [(index + .1) / 4, red, black, colors];
-        math.random = () => values.shift();
+        math.random = () => values.shift();   // gives these values in order
         const deck = context.api.recoveryDeal(kind);
         assert.equal(deck.length, 52);
         assert.equal(new Set(deck).size, 52);
@@ -176,15 +179,17 @@ test('every recovery deal and suit variation wins through the game rules in both
           game.tab.forEach(t => { game.up[t[t.length - 1]] = true; });
           const play = {
             S: game, settings: { winningHints: true }, undoStack: [], finishing: false, drag: null, current: 'game',
-            HINT_BUDGET: 60000, dealing: () => false, dialogOpen: () => false,
+            HINT_BUDGET: 60000, dealing: () => false, dialogOpen: () => false,   // nothing is in the way
+            // the real solver, without the hint job's other checks
             Solver: { run: async (_op, [g, budget]) => ({ path: solver.solve(g, budget, true) || null, wins: true }) },
-            flashHint: h => { play.hint = h; },
-            dialog: (title, message) => { play.failure = `${title}: ${message}`; },
+            flashHint: h => { play.hint = h; },   // keeps the hint shown
+            dialog: (title, message) => { play.failure = `${title}: ${message}`; },   // keeps what a dialog said, for the error message
+            // these don't matter here, so they do nothing
             save: () => {}, updateHud: () => {}, render: () => {}, scoreMove: () => {},
             markStarted: () => {}, sfx: () => {}, buzz: () => {}, afterMove: () => {},
             callout: () => {}, flipGlint: () => {}, setTimeout: () => {}, clearTimeout: () => {}, closeDialog: () => {}, console,
           };
-          play.snap = () => JSON.stringify(play.S);
+          play.snap = () => JSON.stringify(play.S);   // a copy of the game, as game.js makes them
           vm.runInNewContext(
             section('const SUITS =', '// flavors:') +
               section('// ---------- rules ----------', 'function autoTarget(') +
@@ -235,7 +240,7 @@ test('failed winnable deals preserve the current game and show an error', async 
 test('changing the setting during a failed request cannot substitute a random deal', async () => {
   const { context, calls, previous } = gameContext();
   let resolve;
-  context.takeDeal = () => new Promise(r => { resolve = r; });
+  context.takeDeal = () => new Promise(r => { resolve = r; });   // answers when resolve() is called
   const pending = context.newGame('new');
   context.settings.winnable = false;
   resolve(null);
@@ -262,7 +267,7 @@ test('a new deal with both settings retains a winning path before replacing the 
   const deck = [1, 2, 3], path = [['tf', 0, 0]];
   const { context, calls } = gameContext({ result: deck, pathResult: { path }, settings: { winningHints: true } });
   let request;
-  context.Solver.run = async (...args) => { request = args; return { path }; };
+  context.Solver.run = async (...args) => { request = args; return { path }; };   // keeps what it's asked and answers with the route
   assert.equal(await context.newGame('new'), true);
   assert.equal(request[0], 'dealPath');
   assert.equal(request[1][0], deck);
@@ -282,7 +287,7 @@ test('restarting a verified deal reuses its initial route without a solver reque
   const path = [['tf', 0, 0]];
   previous.verified = true;
   previous.initialHintPath = path;
-  context.Solver.run = () => { throw new Error('The saved route should be reused'); };
+  context.Solver.run = () => { throw new Error('The saved route should be reused'); };   // mustn't be used
   assert.equal(await context.newGame('restart'), true);
   assert.equal(calls.deals[0].winningPath, path);
   assert.deepEqual(Array.from(calls.deals[0].deck), previous.deck);
@@ -300,6 +305,7 @@ test('a hard daily deal can be restarted with winning-path hints on', async () =
   const date = '2027-03-13', deck = solver.dailyDeck(date, 1, 100000).deck;   // the usual budget can't find this one's win
   const { context, calls } = gameContext({ settings: { mode: 1, winningHints: true } });
   Object.assign(context.S, { deck, daily: date, mode: 1, verified: true });
+  // finds the route like the real solver's dealPath job
   context.Solver.run = async (op, [cards, mode, budget]) => {
     assert.equal(op, 'dealPath');
     return { path: solver.blindPath(solver.start(cards, mode)) || solver.solveDeck(cards, mode, budget, true) || null };
@@ -314,11 +320,13 @@ test('a solver worker failure resolves all waiting requests', async () => {
   let worker;
   const errors = [];
   const context = {
-    Worker: function () { worker = this; this.postMessage = () => {}; this.terminate = () => {}; },
-    URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} },
+    // keeps the worker that was made, so that the test can answer for it
+    Worker: function () { worker = this; this.postMessage = () => {}; this.terminate = () => {}; },   // it never does any work
+    URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} },   // a made-up address for the worker's code
+    // the solver and its code aren't needed
     Blob: function () {},
     KSolverFactory: function () {},
-    console: { error: (...args) => errors.push(args) },
+    console: { error: (...args) => errors.push(args) },   // keeps the errors
   };
   vm.runInNewContext(
     section('const Solver = (() => {', '\nconst WIN_BUDGET') + '\nglobalThis.solver = Solver;',
@@ -340,11 +348,13 @@ test('a solver worker failure resolves all waiting requests', async () => {
 test('an optional preference timeout terminates its worker without disrupting the main solver', async () => {
   const workers = [];
   const context = {
+    // keeps every worker that is made, and notes when one is stopped
     Worker: function () {
-      workers.push(this); this.postMessage = () => {};
-      this.terminate = () => { this.terminated = true; };
+      workers.push(this); this.postMessage = () => {};   // never does any work
+      this.terminate = () => { this.terminated = true; };   // notes that it's stopped
     },
-    URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} },
+    URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} },   // a made-up address for the worker's code
+    // the solver and its code aren't needed
     Blob: function () {}, KSolverFactory: function () {}, console, setTimeout, clearTimeout,
   };
   vm.runInNewContext(section('const Solver = (() => {', '\nconst WIN_BUDGET') + '\nglobalThis.solver = Solver;', context);
@@ -362,9 +372,10 @@ test('startup does not create a random deal when a verified deal is required', (
     let dealt = 0;
     const context = {
       S: null,
-      LS: { get: () => null },
-      wantsSolvedDeal: () => required,
-      deal: () => { dealt++; },
+      LS: { get: () => null },   // nothing is saved
+      wantsSolvedDeal: () => required,   // is a solved deal needed?
+      deal: () => { dealt++; },   // counts the deals
+      // these don't matter here, so they do nothing
       makeEls: () => {}, wire: () => {}, renderHelp: () => {}, applyTheme: () => {},
       setMult: () => {}, updateHud: () => {}, updateDailyTag: () => {}, sizeUp: () => {},
       startTimer: () => {}, Stars: { start: () => {} }, show: () => {}, setTimeout: () => {},

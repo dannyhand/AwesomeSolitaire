@@ -27,9 +27,10 @@ function harness(game, responses, finishPlan = null) {
   const calls = { solver: 0, flashes: [], dialogs: [], callouts: [], menuOpen: false };
   const context = {
     S: game, settings: { winningHints: false }, undoStack: ['previous move'], finishing: false, drag: null, current: 'game', HINT_BUDGET: 40000,
-    dealing: () => false, dialogOpen: () => calls.menuOpen,
-    callout: message => calls.callouts.push(message),
-    top: a => a[a.length - 1],
+    dealing: () => false, dialogOpen: () => calls.menuOpen,   // no cards are being dealt; is a menu open?
+    callout: message => calls.callouts.push(message),   // keeps the notes shown
+    top: a => a[a.length - 1],   // the playable card of a pile
+    // the pile card c is in, like the one in game.js
     locate: c => {
       for (let i = 0; i < game.tab.length; i++) {
         const j = game.tab[i].indexOf(c);
@@ -40,13 +41,15 @@ function harness(game, responses, finishPlan = null) {
       }
       return { pile: 'waste', i: 0 };
     },
+    // gives the next answer, and counts how often it's asked
     Solver: { run: async () => {
       const result = responses[calls.solver++];
       return result === 'error' ? null : { path: result ?? null, wins: !!result };
     } },
-    solvePlan: () => finishPlan,
-    flashHint: h => calls.flashes.push(h),
-    dialog: (...args) => calls.dialogs.push(args),
+    solvePlan: () => finishPlan,   // the auto-finish moves, or null
+    flashHint: h => calls.flashes.push(h),   // keeps the hints shown
+    dialog: (...args) => calls.dialogs.push(args),   // keeps the dialogs opened
+    // these don't matter here, so they do nothing
     closeDialog: () => {}, save: () => {}, setTimeout, clearTimeout, console,
     buzz: () => {},
   };
@@ -106,7 +109,7 @@ test('a solver failure is reported separately from an unproved position', async 
 test('a result for a changed position is ignored', async () => {
   const game = state(), { context, calls } = harness(game, []);
   let resolve;
-  context.Solver.run = () => new Promise(r => { resolve = r; });
+  context.Solver.run = () => new Promise(r => { resolve = r; });   // answers when resolve() is called
   const pending = context.showHint();
   game.tab[0].push(0);
   resolve({ path: [['tf', 0, 0, false]] });
@@ -130,7 +133,7 @@ test('a useful move without a known win is labeled uncertain once', async () => 
   game.seed = 123;
   game.tab[0] = [0];
   const { context, calls } = harness(game, []);
-  context.Solver.run = async () => ({ path: [['tf', 0, 0]], wins: false });
+  context.Solver.run = async () => ({ path: [['tf', 0, 0]], wins: false });   // a useful move, but no known win
   await context.showHint();
   await context.showHint();
   assert.equal(calls.flashes.length, 2);
@@ -142,6 +145,7 @@ test('following an uncertain hint searches again for the next move', async () =>
   const game = state();
   game.tab[0] = [0]; game.tab[1] = [13];
   const { context, calls } = harness(game, []);
+  // a different move each time, never a known win
   context.Solver.run = async () => ({
     path: [calls.solver++ === 0 ? ['tf', 0, 0] : ['tf', 1, 13]], wins: false,
   });
@@ -199,6 +203,7 @@ test('a cached winning path checks the newly visible waste before drawing again'
   game.stock = [1, 2];
   const original = [['wf', 3, 0, 1]];
   const { context, calls } = harness(game, []);
+  // asked about the new waste card (args[2] is the known route): play it; otherwise the route itself
   context.Solver.run = async (_op, args) => {
     calls.solver++;
     return { path: args[2] ? [['wt', 2, null, 4]] : original, wins: true };
@@ -216,12 +221,12 @@ test('a stalled optional waste search does not block the saved winning path', as
   game.waste = [6];
   game.stock = [1, 2];
   const { context, calls } = harness(game, []);
-  context.Solver.run = async () => ({ path: [['wf', 3, 0, 1]], wins: true });
+  context.Solver.run = async () => ({ path: [['wf', 3, 0, 1]], wins: true });   // a winning route
   await context.showHint();
   game.waste.push(game.stock.pop());
-  context.Solver.run = () => new Promise(() => {});
-  context.setTimeout = callback => { callback(); return 1; };
-  context.console = { warn: () => {} };
+  context.Solver.run = () => new Promise(() => {});   // never answers
+  context.setTimeout = callback => { callback(); return 1; };   // the time limit is up right away
+  context.console = { warn: () => {} };   // keeps the warning about it out of the output
   await context.showHint();
   assert.equal(calls.flashes[1].stock, true);
 });
@@ -288,7 +293,8 @@ test('a verified checkpoint survives reload and can be restored beyond the undo 
   const restored = harness(reloaded, []).context;
   Object.assign(restored, {
     undoStack: Array(300).fill('earlier'),
-    snap: () => JSON.stringify(restored.S),
+    snap: () => JSON.stringify(restored.S),   // a copy of the game, as game.js makes them
+    // these don't matter here, so they do nothing
     setMult: () => {}, sfx: () => {}, updateHud: () => {}, render: () => {},
     updateDailyTag: () => {}, checkAutoFinish: () => {},
   });
@@ -306,8 +312,8 @@ test('returning to the verified deal keeps it marked as a Debug Win or restarted
   for (const flag of ['debug', 'restarted']) {
     const game = state(); game.tab[0] = [0];
     const { context } = harness(game, []);
-    Object.assign(context, { snap: () => JSON.stringify(context.S), setMult: () => {}, sfx: () => {}, updateHud: () => {},
-      render: () => {}, updateDailyTag: () => {}, checkAutoFinish: () => {} });
+    Object.assign(context, { snap: () => JSON.stringify(context.S), setMult: () => {}, sfx: () => {}, updateHud: () => {},   // snap copies the game
+      render: () => {}, updateDailyTag: () => {}, checkAutoFinish: () => {} });   // the rest does nothing
     context.rememberVerified();                   // deal() saves the position first...
     game[flag] = true;                            // ...and newGame() sets these afterwards
     game.found[0].push(game.tab[0].pop());
@@ -321,7 +327,7 @@ test('returning to the verified deal keeps it marked as a Debug Win or restarted
 test('a corrupt verified checkpoint reports failure without changing the game', () => {
   const game = state(); game.verifiedCheckpoint = { key: 'other', game: '{' };
   const { context, calls } = harness(game, []);
-  context.console = { error: () => {} };
+  context.console = { error: () => {} };   // keeps the error it logs out of the output
   const before = JSON.stringify(game);
   context.returnToVerified();
   assert.equal(JSON.stringify(game), before);
@@ -344,7 +350,7 @@ test('winning-path-only mode suppresses uncertain hints without claiming the pos
   game.tab[0] = [0]; game.started = true;
   const { context, calls } = harness(game, []);
   context.settings.winningHints = true;
-  context.Solver.run = async () => ({ path: [['tf', 0, 0]], wins: false });
+  context.Solver.run = async () => ({ path: [['tf', 0, 0]], wins: false });   // a useful move, but no known win
   await context.showHint();
   assert.equal(calls.flashes.length, 0);
   assert.equal(calls.dialogs[0][0], 'No winning path found');
@@ -367,6 +373,7 @@ test('winning-path-only mode searches again instead of reusing a cached uncertai
   const game = state();
   game.tab[0] = [0];
   const { context, calls } = harness(game, []);
+  // a win is only found the second time
   context.Solver.run = async () => {
     calls.solver++;
     return { path: [['tf', 0, 0]], wins: calls.solver > 1 };
@@ -384,7 +391,7 @@ test('turning on winning-path-only mode while a hint is pending suppresses an un
   game.tab[0] = [0];
   const { context, calls } = harness(game, []);
   let resolve;
-  context.Solver.run = () => new Promise(r => { resolve = r; });
+  context.Solver.run = () => new Promise(r => { resolve = r; });   // answers when resolve() is called
   const pending = context.showHint();
   context.settings.winningHints = true;
   resolve({ path: [['tf', 0, 0]], wins: false });
@@ -417,8 +424,8 @@ test('a game storage failure is logged and warns the player without repeated cal
   const notes = [], errors = [];
   let blocked = true;
   const context = {
-    S: state(), callout: note => notes.push(note), console: { error: (...args) => errors.push(args) },
-    localStorage: { setItem: () => { if (blocked) throw new Error('Storage blocked'); } },
+    S: state(), callout: note => notes.push(note), console: { error: (...args) => errors.push(args) },   // both are kept
+    localStorage: { setItem: () => { if (blocked) throw new Error('Storage blocked'); } },   // fails while `blocked` is set
   };
   vm.runInNewContext(
     sourceSection('const LS = {', '// saved settings') +
@@ -451,9 +458,9 @@ test('a later visible waste destination is used when the first has no verified c
   const game = { tab: [[33], [46], [], [], [], [], []], down: [0, 0, 0, 0, 0, 0, 0],
     waste: [6], stock: [0], found: [0, 0, 0, 0], mode: 1 };
   const fake = {
-    preferredMoves: solver.preferredMoves, blindPath: () => null,
-    solve: after => after.tab[1].includes(6) ? [['tf', 1, 6]] : null,
-    recoveryPath: () => null, nextMove: () => null,
+    preferredMoves: solver.preferredMoves, blindPath: () => null,   // the real moves to consider; no easy win
+    solve: after => after.tab[1].includes(6) ? [['tf', 1, 6]] : null,   // only the second column wins
+    recoveryPath: () => null, nextMove: () => null,   // no other way to win
   };
   const result = hintOps(fake).hint([game, 60000, [['wf', 2, 0, 0]]]);
   assert.deepEqual(Array.from(result.path[0]), ['wt', 1, null, 1]);
@@ -464,10 +471,11 @@ test('a partial run is only preferred when its continuation moves the freed card
     waste: [], stock: [1], found: [0, 0, 0, 0], mode: 1 };
   const original = [['wf', 1, 0, 1]], candidate = ['tt', 0, 1, 1];
   const fake = {
-    preferredMoves: () => [candidate], blindPath: () => null,
-    solve: () => [['tt', 1, 0, 1]], recoveryPath: () => null, nextMove: () => null,
+    preferredMoves: () => [candidate], blindPath: () => null,   // the one move to consider; no easy win
+    solve: () => [['tt', 1, 0, 1]], recoveryPath: () => null, nextMove: () => null,   // wins, but not with the freed card's move
   };
   assert.equal(hintOps(fake).hint([game, 60000, original]).path, original);
+  // now the freed card goes up first. Also checks that no hidden card was counted as uncovered
   fake.solve = after => {
     assert.equal(after.down[0], 0);
     return [['tf', 0, 0]];
@@ -478,11 +486,11 @@ test('a partial run is only preferred when its continuation moves the freed card
 test('a visible waste move does not replace a proven path without a proven continuation', () => {
   const original = [['wf', 2, 1, 0]];
   const fake = {
-    blindPath: () => null,
-    solve: () => false,
-    recoveryPath: () => null,
-    preferredMoves: () => [['wt', 1, null, 0]],
-    nextMove: () => ['wt', 1, null, 0],
+    blindPath: () => null,   // no easy win
+    solve: () => false,   // no win found
+    recoveryPath: () => null,   // nor by taking a card back
+    preferredMoves: () => [['wt', 1, null, 0]],   // the waste card could be played
+    nextMove: () => ['wt', 1, null, 0],   // (the same move)
   };
   const game = { tab: [[46], [], [], [], [], [], []], down: [0, 0, 0, 0, 0, 0, 0],
     waste: [6], stock: [0], found: [0, 0, 0, 0], mode: 1 };
@@ -495,11 +503,11 @@ test('a visible waste move does not replace a proven path without a proven conti
 test('a later uncovering move is preferred if the first cannot be verified', () => {
   const original = [['wf', 3, 0, 14]];
   const fake = {
-    blindPath: () => null,
-    solve: position => position.tab[0].includes(50) ? [['tf', 0, 0]] : false,
-    recoveryPath: () => { throw new Error('Preferred moves must not rely on undoing the move'); },
-    preferredMoves: () => [['tt', 5, 4, 1], ['tt', 2, 0, 1]],
-    nextMove: () => ['tt', 5, 4, 1],
+    blindPath: () => null,   // no easy win
+    solve: position => position.tab[0].includes(50) ? [['tf', 0, 0]] : false,   // only wins once card 50 is on column 0
+    recoveryPath: () => { throw new Error('Preferred moves must not rely on undoing the move'); },   // mustn't be used
+    preferredMoves: () => [['tt', 5, 4, 1], ['tt', 2, 0, 1]],   // the second one leads to that win
+    nextMove: () => ['tt', 5, 4, 1],   // (the first one)
   };
   const game = {
     tab: [[12], [35], [45, 50], [9], [11], [39, 36], [30]],
@@ -546,15 +554,16 @@ for (const mode of [1, 3]) {
 async function followVerifiedHints(game, firstHint) {
   const context = {
     S: game, settings: { winningHints: true }, undoStack: [], finishing: false, drag: null, current: 'game',
-    HINT_BUDGET: 60000, dealing: () => false, dialogOpen: () => false,
-    Solver: { run: async (_op, args) => hintSearch(args) },
-    flashHint: h => { context.hint = h; },
-    dialog: (title, message) => { context.failure = `${title}: ${message}`; },
+    HINT_BUDGET: 60000, dealing: () => false, dialogOpen: () => false,   // nothing is in the way
+    Solver: { run: async (_op, args) => hintSearch(args) },   // the real hint job
+    flashHint: h => { context.hint = h; },   // keeps the hint shown
+    dialog: (title, message) => { context.failure = `${title}: ${message}`; },   // keeps what a dialog said, for the error message
+    // these don't matter here, so they do nothing
     save: () => {}, updateHud: () => {}, render: () => {}, scoreMove: () => {},
     markStarted: () => {}, sfx: () => {}, buzz: () => {}, afterMove: () => {},
     callout: () => {}, flipGlint: () => {}, setTimeout: () => {}, clearTimeout: () => {}, closeDialog: () => {}, console,
   };
-  context.snap = () => JSON.stringify(context.S);
+  context.snap = () => JSON.stringify(context.S);   // a copy of the game, as game.js makes them
   vm.runInNewContext(
     sourceSection('const SUITS =', '// flavors:') +
     sourceSection('// ---------- rules ----------', 'function autoTarget(') +
@@ -692,22 +701,26 @@ for (const mode of [1, 3]) {
           S: savedState, settings: { mode, winnable: true, winningHints: true, baby: false },
           dealPending: false, undoStack: [], finishing: false, drag: null, current: 'game',
           WIN_BUDGET: 60000, HINT_BUDGET: 60000, DAILY_BUDGET: 100000,
-          takeDeal: async () => deck, dealing: () => false, dialogOpen: () => false,
+          takeDeal: async () => deck, dealing: () => false, dialogOpen: () => false,   // deals this test's cards; nothing is in the way
+          // only answers when a new deal asks for its winning route, and counts that; hints get nothing, as if it broke
           Solver: { run: async (op, args) => {
             if (op === 'dealPath') { pathRequests++; return hintOps(solver).dealPath(args); }
             return null;
           } },
-          flashHint: hint => { context.hint = hint; },
-          dialog: (title, message) => { context.failure = `${title}: ${message}`; },
-          save: () => { saved = JSON.stringify(context.S); },
+          flashHint: hint => { context.hint = hint; },   // keeps the hint shown
+          dialog: (title, message) => { context.failure = `${title}: ${message}`; },   // keeps what a dialog said, for the error message
+          save: () => { saved = JSON.stringify(context.S); },   // keeps the saved game, to open again
+          // these don't matter here, so they do nothing
           stopFx: () => {}, setMult: () => {}, shownScore: 0, calloutQ: [],
-          wantsSolvedDeal: () => false, prefetchWinnable: () => {},
+          wantsSolvedDeal: () => false, prefetchWinnable: () => {},   // so that no deals are looked for in the background
+          // these don't matter here, so they do nothing
           updateDailyTag: () => {}, updateHud: () => {}, render: () => {}, scoreMove: () => {},
           markStarted: () => {}, sfx: () => {}, buzz: () => {}, afterMove: () => {},
-          callout: () => {}, flipGlint: () => {}, setTimeout: () => 1, clearTimeout: () => {},
+          callout: () => {}, flipGlint: () => {}, setTimeout: () => 1, clearTimeout: () => {},   // nothing that waits ever runs
+          // these don't matter here, so they do nothing
           closeDialog: () => {}, console: { warn: () => {}, error: () => {} },
         };
-        context.snap = () => JSON.stringify(context.S);
+        context.snap = () => JSON.stringify(context.S);   // a copy of the game, as game.js makes them
         vm.runInNewContext(
           sourceSection('const SUITS =', '// flavors:') +
           sourceSection('async function newGame(kind)', 'const snap =') +

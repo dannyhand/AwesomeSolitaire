@@ -25,9 +25,10 @@ function recoveryHarness(responses) {
   const context = {
     Math: math, WIN_BUDGET: 60000, DAILY_BUDGET: 100000,
     window: { KSolver: solver },
-    LS: { get: (key, fallback) => cache.has(key) ? cache.get(key) : fallback, set: (key, value) => cache.set(key, value) },
-    Solver: { run: async (...args) => { calls.push(args); return responses.shift() ?? null; } },
-    console: { warn: (...args) => warnings.push(args) },
+    // LS: saved data that only lasts for this test
+    LS: { get: (key, fallback) => cache.has(key) ? cache.get(key) : fallback, set: (key, value) => cache.set(key, value) },   // read; write
+    Solver: { run: async (...args) => { calls.push(args); return responses.shift() ?? null; } },   // notes what it was asked and gives the next answer
+    console: { warn: (...args) => warnings.push(args) },   // keeps the warnings
   };
   vm.runInNewContext(
     section('const recoveryDeals = {', '\nlet dealPending = false;') +
@@ -67,13 +68,15 @@ function dealHarness(settings, result = null) {
   const context = {
     settings: { mode: 3, winnable: false, baby: false, ...settings },
     S: previous, dealPending: false,
-    setTimeout: () => 1, clearTimeout: () => {},
-    takeDeal: async () => result, dailyDeck: async () => result, todayStr: () => '2026-12-26',
+    setTimeout: () => 1, clearTimeout: () => {},   // nothing that waits ever runs
+    takeDeal: async () => result, dailyDeck: async () => result, todayStr: () => '2026-12-26',   // every deal is `result`; the date is fixed
+    // notes the deal and puts a new game on the table
     deal: (deck, daily, mode, verified) => {
       calls.deals.push({ deck, daily, mode, verified });
       context.S = { mode, started: false };
     },
-    dialog: (...args) => calls.dialogs.push(args),
+    dialog: (...args) => calls.dialogs.push(args),   // keeps the dialogs opened
+    // these don't matter here, so they do nothing
     closeDialog: () => {}, saveSettings: () => {}, renderSettings: () => {},
     updateDailyTag: () => {}, save: () => {}, callout: () => {},
   };
@@ -140,7 +143,7 @@ test('failed verified, baby and daily deals preserve the current game', async ()
 test('a pending verified deal cannot fall back to random after settings change', async () => {
   const { context, calls, previous } = dealHarness({ winnable: true });
   let resolve;
-  context.takeDeal = () => new Promise(r => { resolve = r; });
+  context.takeDeal = () => new Promise(r => { resolve = r; });   // answers when resolve() is called
   const pending = context.newGame('new');
   context.settings.winnable = false;
   resolve(null);
@@ -164,9 +167,10 @@ test('a worker error resolves every pending request', async () => {
   let worker;
   const errors = [];
   const context = {
-    Worker: function () { worker = this; this.postMessage = () => {}; this.terminate = () => {}; },
-    URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} }, Blob: function () {},
-    KSolverFactory: function () {}, console: { error: (...args) => errors.push(args) },
+    // keeps the worker that was made, so that the test can answer for it
+    Worker: function () { worker = this; this.postMessage = () => {}; this.terminate = () => {}; },   // it never does any work
+    URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} }, Blob: function () {},   // a made-up address for the worker's code
+    KSolverFactory: function () {}, console: { error: (...args) => errors.push(args) },   // the solver isn't needed; keeps the errors
   };
   vm.runInNewContext(section('const Solver = (() => {', '\nconst WIN_BUDGET') + '\nglobalThis.solver = Solver;', context);
   const first = context.solver.run('winnable', [3, 10]), second = context.solver.run('hint', [{}, 10]);
@@ -185,7 +189,8 @@ test('startup does not create a random deal when a solved deal is required', () 
   for (const required of [true, false]) {
     let dealt = 0;
     const context = {
-      S: null, LS: { get: () => null }, wantsSolvedDeal: () => required, deal: () => { dealt++; },
+      S: null, LS: { get: () => null }, wantsSolvedDeal: () => required, deal: () => { dealt++; },   // nothing is saved; is a solved deal needed?; counts the deals
+      // these don't matter here, so they do nothing
       makeEls: () => {}, wire: () => {}, renderHelp: () => {}, applyTheme: () => {},
       setMult: () => {}, updateHud: () => {}, updateDailyTag: () => {}, sizeUp: () => {},
       startTimer: () => {}, Stars: { start: () => {} }, show: () => {}, setTimeout: () => {},
@@ -210,8 +215,9 @@ function hintHarness(game, responses, finishPlan = null) {
   const calls = { solver: 0, flashes: [], dialogs: [], callouts: [], menuOpen: false };
   const context = {
     S: game, settings: { winningHints: false }, undoStack: ['previous move'], finishing: false, drag: null, current: 'game',
-    HINT_BUDGET: 60000, dealing: () => false, top: a => a[a.length - 1],
-    dialogOpen: () => calls.menuOpen, callout: t => calls.callouts.push(t),
+    HINT_BUDGET: 60000, dealing: () => false, top: a => a[a.length - 1],   // no cards are being dealt; the playable card of a pile
+    dialogOpen: () => calls.menuOpen, callout: t => calls.callouts.push(t),   // is a menu open?; keeps the notes shown
+    // the pile card c is in, like the one in game.js
     locate: c => {
       for (let i = 0; i < game.tab.length; i++) {
         const j = game.tab[i].indexOf(c);
@@ -222,14 +228,15 @@ function hintHarness(game, responses, finishPlan = null) {
       }
       return { pile: 'waste', i: 0 };
     },
+    // gives the next answer, and counts how often it's asked. The quick extra searches, which have a time limit, get nothing
     Solver: { run: async (_op, _args, timeoutMs) => {
       if (timeoutMs) return null;
       const result = responses[calls.solver++];
       return result === 'error' ? null : { path: result ?? null, wins: !!result };
     } },
-    solvePlan: () => finishPlan, flashHint: h => calls.flashes.push(h),
-    dialog: (...args) => calls.dialogs.push(args), closeDialog: () => {}, buzz: () => {},
-    save: () => {}, setTimeout, clearTimeout, console,
+    solvePlan: () => finishPlan, flashHint: h => calls.flashes.push(h),   // the auto-finish moves, or null; keeps the hints shown
+    dialog: (...args) => calls.dialogs.push(args), closeDialog: () => {}, buzz: () => {},   // keeps the dialogs opened
+    save: () => {}, setTimeout, clearTimeout, console,   // doesn't matter here
   };
   vm.runInNewContext(hintSource, context);
   return { context, calls };
@@ -320,7 +327,7 @@ test('winning-path-only mode suppresses uncertain hints without claiming the pos
   game.tab[0] = [0]; game.started = true;
   const { context, calls } = hintHarness(game, []);
   context.settings.winningHints = true;
-  context.Solver.run = async () => ({ path: [['tf', 0, 0]], wins: false });
+  context.Solver.run = async () => ({ path: [['tf', 0, 0]], wins: false });   // a useful move, but no known win
   await context.showHint();
   assert.equal(calls.flashes.length, 0);
   assert.equal(calls.dialogs[0][0], 'No winning path found');
@@ -343,6 +350,7 @@ test('winning-path-only mode searches again instead of reusing a cached uncertai
   const game = state();
   game.tab[0] = [0];
   const { context, calls } = hintHarness(game, []);
+  // a win is only found the second time
   context.Solver.run = async () => {
     calls.solver++;
     return { path: [['tf', 0, 0]], wins: calls.solver > 1 };
@@ -360,7 +368,7 @@ test('turning on winning-path-only mode while a hint is pending suppresses an un
   game.tab[0] = [0];
   const { context, calls } = hintHarness(game, []);
   let resolve;
-  context.Solver.run = () => new Promise(r => { resolve = r; });
+  context.Solver.run = () => new Promise(r => { resolve = r; });   // answers when resolve() is called
   const pending = context.showHint();
   context.settings.winningHints = true;
   resolve({ path: [['tf', 0, 0]], wins: false });
@@ -392,16 +400,19 @@ function hintPlayer(deck, mode, { verified = true, daily = null, budget = 60000,
   game.up.fill(false); game.tab.forEach(t => { game.up[t[t.length - 1]] = true; });
   const context = {
     S: game, settings: { winningHints }, undoStack: [], finishing: false, drag: null, current: 'game',
-    HINT_BUDGET: budget, DAILY_BUDGET: 100000, dealing: () => false, dialogOpen: () => false,
-    Solver: { run: async (_op, args) => hintSearch(args) },
-    flashHint: h => { context.hint = h; },
-    dialog: (title, message) => { context.message = `${title}: ${message}`; },
+    HINT_BUDGET: budget, DAILY_BUDGET: 100000, dealing: () => false, dialogOpen: () => false,   // nothing is in the way
+    Solver: { run: async (_op, args) => hintSearch(args) },   // the real hint job
+    flashHint: h => { context.hint = h; },   // keeps the hint shown
+    dialog: (title, message) => { context.message = `${title}: ${message}`; },   // keeps what a dialog said, for the error message
+    // these don't matter here, so they do nothing
     save: () => {}, updateHud: () => {}, render: () => {}, scoreMove: () => {}, setMult: () => {},
-    markStarted: () => { context.S.started = true; }, sfx: () => {}, buzz: () => {}, afterMove: () => {}, checkAutoFinish: () => {},
-    callout: t => { if (!/complete!$/.test(t)) notes.push(t); }, flipGlint: () => {},
+    // markStarted: notes the first move. The rest doesn't matter here
+    markStarted: () => { context.S.started = true; }, sfx: () => {}, buzz: () => {}, afterMove: () => {}, checkAutoFinish: () => {},   // (the rest)
+    callout: t => { if (!/complete!$/.test(t)) notes.push(t); }, flipGlint: () => {},   // keeps the notes, except when a suit is complete
+    // these don't matter here, so they do nothing
     setTimeout, clearTimeout, console, closeDialog: () => {},
   };
-  context.snap = () => JSON.stringify(context.S);
+  context.snap = () => JSON.stringify(context.S);   // a copy of the game, as game.js makes them
   vm.runInNewContext(
     section('const SUITS =', '// flavors:') + section('// ---------- rules ----------', 'function autoTarget(') +
       section('function undo()', 'function afterMove()') + section('function solvePlan()', 'let plan = null') +
@@ -526,7 +537,7 @@ test('every recovery deal and suit variation wins through the game rules in both
     for (let index = 0; index < 4; index++) {
       for (const red of [.1, .9]) for (const black of [.1, .9]) for (const colors of [.1, .9]) {
         const values = [(index + .1) / 4, red, black, colors];
-        math.random = () => values.shift();
+        math.random = () => values.shift();   // gives these values in order
         const deck = context.api.recoveryDeal(kind);
         assert.equal(deck.length, 52);
         assert.equal(new Set(deck).size, 52);

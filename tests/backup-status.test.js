@@ -17,16 +17,16 @@ function harness(mac) {
   const notes = [];
   const context = {
     window: { awesomeNativeMac: mac },
-    backupData: () => ({}),
-    todayStr: () => '2026-01-01',
-    backupNote: note => notes.push(note),
+    backupData: () => ({}),   // an empty backup will do
+    todayStr: () => '2026-01-01',   // the date in the file's name
+    backupNote: note => notes.push(note),   // keeps what the note says
     document: {
-      createElement: () => ({ click() {}, remove() {} }),
-      body: { appendChild() {} },
+      createElement: () => ({ click() {}, remove() {} }),   // the download link; clicking it does nothing
+      body: { appendChild() {} },   // the link is never really added
     },
-    URL: { createObjectURL: () => 'blob:backup', revokeObjectURL() {} },
+    URL: { createObjectURL: () => 'blob:backup', revokeObjectURL() {} },   // a made-up address for the file
     Blob,
-    setTimeout() {},
+    setTimeout() {},   // what's tidied up later isn't tested
   };
   vm.runInNewContext(exportSource, context);
   return { context, notes };
