@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../www/game.js'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '../www/index.html'), 'utf8');
 const start = source.indexOf('function renderSettings()');
 const end = source.indexOf('// fills in the Stats screen', start);
 assert.ok(start >= 0 && end > start);
@@ -41,4 +42,15 @@ test('settings options render and update their selected artwork', () => {
   context.renderSettings();
   assert.deepEqual(modes.map(button => button.art.image), ['draw1-off', 'draw3-on']);
   assert.deepEqual(flavors.map(button => button.art.image), ['awesome-off', 'lofi-on']);
+});
+
+test('Settings separates gameplay and app options, and Help explains hints', () => {
+  const settings = html.match(/<section id="settings"[\s\S]*?<\/section>/)[0];
+  const gameplay = settings.match(/<h2 class="label">Gameplay options<\/h2>([\s\S]*?)<h2 class="label">App options<\/h2>/)[1];
+  const app = settings.match(/<h2 class="label">App options<\/h2>([\s\S]*)/)[1];
+  const ids = section => Array.from(section.matchAll(/<input type="checkbox" id="([^"]+)"/g), match => match[1]);
+
+  assert.deepEqual(ids(gameplay), ['opt-autofinish', 'opt-winnable', 'opt-winning-hints', 'opt-baby', 'opt-debugwin']);
+  assert.deepEqual(ids(app), ['opt-lefty', 'opt-stars', 'opt-sound', 'opt-haptics', 'opt-hires']);
+  assert.match(html, /<div id="hint-help">\s*<h3>Hints<\/h3>/);
 });

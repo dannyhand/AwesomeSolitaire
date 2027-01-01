@@ -267,16 +267,51 @@ function KSolverFactory(root) {
     return null;
   }
 
+  const COLS = [0, 1, 2, 3, 4, 5, 6];
+  function tableauSpots(tab, c, from) {
+    if (rank(c) === 13) return COLS.filter(k => !tab[k].length).slice(0, 1);
+    return COLS.filter(k => k !== from && tab[k].length &&
+      red(c) !== red(tab[k][tab[k].length - 1]) && rank(tab[k][tab[k].length - 1]) === rank(c) + 1);
+  }
+  function uncoverMoves(g) {
+    const { tab, down } = g, moves = [];
+    const hiding = COLS.filter(k => down[k]).sort((a, b) => down[b] - down[a]);
+    for (const a of hiding) for (const b of tableauSpots(tab, tab[a][down[a]], a))
+      moves.push(['tt', a, b, tab[a].length - down[a]]);
+    return moves;
+  }
+
+  // Visible moves worth checking before a planned draw. Partial runs are only preferred when the
+  // continuation immediately moves the card they uncover to a foundation.
+  function preferredMoves(g) {
+    const { tab, down, found, waste } = g, moves = [];
+    const toF = c => found[suit(c)] === rank(c) - 1;
+    for (const a of COLS)
+      if (tab[a].length > down[a] && toF(tab[a][tab[a].length - 1]))
+        moves.push(['tf', a, tab[a][tab[a].length - 1]]);
+    moves.push(...uncoverMoves(g));
+    for (const a of COLS) for (let j = down[a] + 1; j < tab[a].length; j++) {
+      if (toF(tab[a][j - 1]))
+        for (const b of tableauSpots(tab, tab[a][j], a)) moves.push(['tt', a, b, tab[a].length - j]);
+    }
+    if (waste.length) {
+      const card = waste[waste.length - 1];
+      if (toF(card)) moves.push(['wf', waste.length]);
+      for (const b of tableauSpots(tab, card)) moves.push(['wt', waste.length, null, b]);
+    }
+    return moves;
+  }
+
   // For hints when no win is known: the next useful move in solve()'s format, or null if a full pass through the
   // deck offers nothing. Every move here is progress that none of the others takes back, so following them one
   // after another never goes in circles.
   function nextMove(g) {
-    const { tab, down, found } = g, COLS = [0, 1, 2, 3, 4, 5, 6];
+    const { tab, down, found } = g;
     // the playable card of a pile; is c a king; can c go on its foundation; can c go on card t?
     const top = a => a[a.length - 1], king = c => rank(c) === 13, toF = c => found[suit(c)] === rank(c) - 1;
     const fits = (c, t) => red(c) !== red(t) && rank(t) === rank(c) + 1;
     // columns that card c can move to from column `from` (kings: the first empty one)
-    const spots = (c, from) => king(c) ? COLS.filter(k => !tab[k].length).slice(0, 1) : COLS.filter(k => k !== from && tab[k].length && fits(c, top(tab[k])));
+    const spots = (c, from) => tableauSpots(tab, c, from);
     // [position in draw order, card] for each deck card that can come up: the rest of this pass, then a fresh one
     const T = g.waste.concat(g.stock.slice().reverse()), at = new Set(g.waste.length ? [g.waste.length] : []);
     for (const from of [g.waste.length, 0]) for (let p = from; p < T.length;) at.add(p = Math.min(p + g.mode, T.length));
@@ -286,7 +321,7 @@ function KSolverFactory(root) {
     // 1. a column's top card to its foundation
     for (const a of COLS) if (tab[a].length && toF(top(tab[a]))) return ['tf', a, top(tab[a])];
     // 2. uncover a hidden card
-    for (const a of hiding) if ((b = spots(tab[a][down[a]], a)).length) return ['tt', a, b[0], tab[a].length - down[a]];
+    const uncover = uncoverMoves(g); if (uncover.length) return uncover[0];
     // 3. lift the end of a run off a card that can go to its foundation
     for (const a of COLS) for (let j = down[a] + 1; j < tab[a].length; j++)
       if (toF(tab[a][j - 1]) && (b = spots(tab[a][j], a)).length) return ['tt', a, b[0], tab[a].length - j];
@@ -307,7 +342,7 @@ function KSolverFactory(root) {
     return null;
   }
 
-  const api = { solve, solveDeck, layout, start, seededDeck, dailyDeck, hashStr, blindPath, blindWin, recoveryPath, nextMove, easyDeck };
+  const api = { solve, solveDeck, layout, start, seededDeck, dailyDeck, hashStr, blindPath, blindWin, recoveryPath, uncoverMoves, preferredMoves, nextMove, easyDeck };
   root.KSolver = api;
   return api;
 }

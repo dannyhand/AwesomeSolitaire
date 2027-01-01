@@ -58,17 +58,18 @@
       <div class="custom-row" data-custom="back"><span class="custom-name">Custom Card Back</span><div class="thumb thumb-back"></div><button class="txtbtn pick">Choose</button><button class="txtbtn clear">Reset</button></div>
       <div class="custom-row" data-custom="bg"><span class="custom-name">Custom Background</span><div class="thumb thumb-bg"></div><button class="txtbtn pick">Choose</button><button class="txtbtn clear">Reset</button></div>
       <p class="note" id="custom-note"></p>
-      <h2 class="label">Play options</h2>
+      <h2 class="label">Gameplay options</h2>
       <label class="toggle"><input type="checkbox" id="opt-autofinish"> <span>Auto-finish automatically</span></label>
-      <label class="toggle"><input type="checkbox" id="opt-lefty"> <span>Deck on the left</span></label>
-      <label class="toggle"><input type="checkbox" id="opt-hires"> <span>High-resolution art</span></label>
-      <label class="toggle"><input type="checkbox" id="opt-stars"> <span>Stars in game</span></label>
       <label class="toggle"><input type="checkbox" id="opt-winnable"> <span>Winnable deals only</span></label>
       <label class="toggle"><input type="checkbox" id="opt-winning-hints"> <span>Winning-path hints only</span></label>
-      <label class="toggle"><input type="checkbox" id="opt-sound"> <span>Sound effects</span></label>
-      <label class="toggle"><input type="checkbox" id="opt-haptics"> <span>Haptics</span></label>
       <label class="toggle baby"><input type="checkbox" id="opt-baby"> <span>Baby Mode (Easy Deals)</span></label>
       <label class="toggle debug"><input type="checkbox" id="opt-debugwin"> <span>Debug Win <small>(next new game is an easy win; not counted in stats)</small></span></label>
+      <h2 class="label">App options</h2>
+      <label class="toggle"><input type="checkbox" id="opt-lefty"> <span>Deck on the left</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-stars"> <span>Stars in game</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-sound"> <span>Sound effects</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-haptics"> <span>Haptics</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-hires"> <span>High-resolution art</span></label>
     </div>
   </section>
 
@@ -98,6 +99,15 @@
     </header>
     <div class="stage scroll">
       <div id="help-body"></div>
+      <div id="hint-help">
+        <h3>Hints</h3>
+        <p>Tap hint to highlight a card or stack, followed by its destination. Tap the highlighted card or drag it to the highlighted destination. If the deck is highlighted, tap it to draw or recycle the cards.</p>
+        <p>Hints follow a verified winning path when one is known. They can also suggest moving a card from a foundation back to a building stack when that move has a verified winning continuation.</p>
+        <p>For step-by-step winning hints, turn on both Winnable deals only and Winning-path hints only in Settings, then start a new game. The deal comes with a verified winning route; follow each hint, including draws, to win. Turning on Winnable deals only does not change a game already in progress.</p>
+        <p>If you make a different move, the game searches again, but the new position may not be winnable. When available, Deal &rarr; Return to verified position restores the last saved verified position, including its score and progress.</p>
+        <p>With Winning-path hints only off, hints may suggest useful moves without a verified win. The game warns that a win is not certain. With it on, the game only offers verified hints; if it cannot find a winning path, that does not necessarily mean the position is unwinnable.</p>
+        <p>Baby Mode selects easier new deals. Draw 1 or Draw 3 changes how many cards you draw and the winning paths available. Auto-finish automatically completes the game when the remaining moves can be finished automatically.</p>
+      </div>
     </div>
   </section>
 

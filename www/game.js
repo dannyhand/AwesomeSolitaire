@@ -30,8 +30,8 @@ const colX = i => 3 + i * 45;                    // left edge of column i on the
 const LS = {
   // the value saved under k, or d if it's missing or can't be read
   get(k, d) { try { const v = localStorage.getItem('aws.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  // saves v under k; fails quietly if storage is full or blocked, so the game still runs
-  set(k, v) { try { localStorage.setItem('aws.' + k, JSON.stringify(v)); } catch (e) {} }
+  // saves v under k; the game can continue if storage is full or blocked
+  set(k, v) { try { localStorage.setItem('aws.' + k, JSON.stringify(v)); return true; } catch (e) { console.error('Could not save ' + k + ':', e); return false; } }
 };
 // saved settings on top of the defaults (new players start on Draw 3)
 const settings = Object.assign({ flavor: 'awesome', mode: 3, autofinish: false, lefty: false, hires: true, sound: true, haptics: true, winnable: false, winningHints: false, baby: false, stars: true }, LS.get('settings', {}));
@@ -348,19 +348,54 @@ const Solver = (() => {
     daily: ([date, mode, budget]) => ({ result: K.dailyDeck(date, mode, budget) }),
     // a Baby Mode deal
     easy: ([mode]) => K.easyDeck(mode),
+    // retain the same proof used to accept a new winnable deal
+    dealPath: ([deck, mode, budget]) => ({ path: K.blindPath(K.start(deck, mode)) || K.solveDeck(deck, mode, budget, true) || null }),
     // a winning line if one turns up (the Baby Mode player's, else the solver's), otherwise just the next useful move
-    hint: ([g, budget]) => {
-      const path = K.blindPath(g) || K.solve(g, budget, true) || K.recoveryPath(g, budget), next = path ? null : K.nextMove(g);
+    hint: ([g, budget, cachedPath, skipPreferences]) => {
+      let path = cachedPath || K.blindPath(g) || K.solve(g, budget, true) || K.recoveryPath(g, budget);
+      let next = null;
+      if (!skipPreferences && path && path.length && (path[0][0] === 'wf' || path[0][0] === 'wt') && path[0][1] !== g.waste.length) {
+        const candidates = K.preferredMoves(g);
+        for (const candidate of candidates) {
+          const after = { ...g, tab: g.tab.map(t => t.slice()), down: g.down.slice(), waste: g.waste.slice(), found: g.found.slice() };
+          let partial = false;
+          if (candidate[0] === 'tt') {
+            const [, from, to, count] = candidate;
+            after.tab[to].push(...after.tab[from].splice(-count));
+            if (after.tab[from].length && after.down[from] === after.tab[from].length) after.down[from]--;
+            else partial = true;
+          } else if (candidate[0] === 'tf') {
+            const from = candidate[1], card = after.tab[from].pop();
+            after.found[(card / 13) | 0]++;
+            if (after.tab[from].length && after.down[from] === after.tab[from].length) after.down[from]--;
+          } else {
+            const card = after.waste.pop();
+            if (candidate[0] === 'wf') after.found[(card / 13) | 0]++;
+            else after.tab[candidate[3]].push(card);
+          }
+          const continuation = K.blindPath(after) || K.solve(after, budget, true);
+          if (continuation && (!partial || (continuation[0] && continuation[0][0] === 'tf' && continuation[0][1] === candidate[1]))) {
+            path = [candidate, ...continuation]; break;
+          }
+        }
+      }
+      if (!path) next = K.nextMove(g);
       return { path: path || (next ? [next] : null), wins: !!path };
     },
   });
   // the worker, started the first time it's needed; false if it can't be
+  function source() {
+    return `${KSolverFactory.toString()}\nconst K = KSolverFactory(self);\nconst ops = (${ops.toString()})(K);\n` +
+      `onmessage = e => { try { postMessage({ id: e.data.id, r: ops[e.data.op](e.data.args) }); } catch (err) { postMessage({ id: e.data.id, error: String(err) }); } };`;
+  }
+  function makeWorker() {
+    const url = URL.createObjectURL(new Blob([source()], { type: 'text/javascript' }));
+    try { return new Worker(url); } finally { URL.revokeObjectURL(url); }
+  }
   function get() {
     if (worker !== null) return worker;
     try {
-      const src = `${KSolverFactory.toString()}\nconst K = KSolverFactory(self);\nconst ops = (${ops.toString()})(K);\n` +
-        `onmessage = e => { try { postMessage({ id: e.data.id, r: ops[e.data.op](e.data.args) }); } catch (err) { postMessage({ id: e.data.id, error: String(err) }); } };`;
-      worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      worker = makeWorker();
       worker.onmessage = e => {   // an answer: pass it on (null if that job failed)
         const f = pending[e.data.id]; delete pending[e.data.id];
         if (e.data.error) console.error('Solver operation failed:', e.data.error);
@@ -375,8 +410,27 @@ const Solver = (() => {
     return worker;
   }
   // runs one job -> a promise for its result, or for null if it failed
-  function run(op, args) {
+  function run(op, args, timeoutMs) {
     return new Promise(res => {
+      if (timeoutMs) {
+        let w;
+        try { w = makeWorker(); }
+        catch (e) { console.error('Could not start optional solver worker:', e); res(null); return; }
+        let finished = false;
+        const done = result => {
+          if (finished) return;
+          finished = true; clearTimeout(timer); w.terminate(); res(result);
+        };
+        const timer = setTimeout(() => done(null), timeoutMs);
+        w.onmessage = e => {
+          if (e.data.error) console.error('Optional solver operation failed:', e.data.error);
+          done(e.data.error ? null : e.data.r);
+        };
+        w.onerror = e => { console.error('Optional solver worker failed:', e.message); done(null); };
+        try { w.postMessage({ id: 0, op, args }); }
+        catch (e) { console.error('Could not send optional solver request:', e); done(null); }
+        return;
+      }
       const w = get();
       if (!w) { setTimeout(() => {
         try { res(ops(window.KSolver)[op](args)); }
@@ -422,7 +476,7 @@ const prefetch = {}, suspendPrefetch = {};     // by kind + mode: the promised d
 function prefetchDeal(kind, mode) { const k = kind + mode; if (!prefetch[k] && !suspendPrefetch[k]) prefetch[k] = Solver.run(kind, kind === 'easy' ? [mode] : [mode, WIN_BUDGET]); }
 // The next solved deal; also starts on the one after it. A search that finds nothing is tried once more. After that, or
 // if the solver fails, it's a backup deal.
-async function takeDeal(kind, mode) {
+async function takeDeal(kind, mode, deferPrefetch = false) {
   const k = kind + mode;
   delete suspendPrefetch[k];
   prefetchDeal(kind, mode);
@@ -436,11 +490,13 @@ async function takeDeal(kind, mode) {
     console.warn('Could not generate a solved deal; using a preverified recovery deal:', kind);
     return recoveryDeal(kind);
   }
-  prefetchDeal(kind, mode);   // have the next one ready
+  if (!deferPrefetch) prefetchDeal(kind, mode);   // have the next one ready
   return result;
 }
 // gets a deal ready for whichever setting is on (Baby Mode comes before Winnable)
-const prefetchWinnable = mode => prefetchDeal(settings.baby ? 'easy' : 'winnable', mode);
+const prefetchWinnable = mode => {
+  if (!(settings.winnable && settings.winningHints)) prefetchDeal(settings.baby ? 'easy' : 'winnable', mode);
+};
 // does New Game have to deal something that's known to be winnable?
 const wantsSolvedDeal = () => settings.baby || settings.winnable;
 // today's date where the player is, as YYYY-MM-DD
@@ -481,24 +537,33 @@ function easyDeck(mode) {
 // game as it was. Does nothing if a deal is already on its way.
 async function newGame(kind) {
   if (dealPending) return; dealPending = true;
-  let deck = null, daily = null, mode = settings.mode, debug = false, verified = false, required = false;
+  let deck = null, daily = null, mode = settings.mode, debug = false, verified = false, required = false, winningPath = null;
+  const requireWinningPath = kind === 'new' && settings.winnable && settings.winningHints;
   const slow = setTimeout(() => callout('Shuffling…'), 450);
   try {
     if (kind === 'restart') {
       required = true;
-      if (S && S.deck) { deck = S.deck.slice(); daily = S.daily || null; mode = S.mode; verified = !!S.verified; }
+      if (S && S.deck) {
+        deck = S.deck.slice(); daily = S.daily || null; mode = S.mode; verified = !!S.verified;
+        if (Array.isArray(S.initialHintPath) && S.initialHintPath.length) winningPath = S.initialHintPath;
+      }
     }
     else if (kind === 'daily') { required = true; daily = todayStr(); deck = await dailyDeck(daily, mode); verified = !!deck; }
     else if (settings.debugWin) { deck = easyDeck(mode); debug = true; verified = true; settings.debugWin = false; saveSettings(); renderSettings(); }
-    else if (settings.baby) { required = true; deck = await takeDeal('easy', mode); verified = !!deck; }
-    else if (settings.winnable) { required = true; deck = await takeDeal('winnable', mode); verified = !!deck; }
+    else if (settings.baby) { required = true; deck = await takeDeal('easy', mode, requireWinningPath); verified = !!deck; }
+    else if (settings.winnable) { required = true; deck = await takeDeal('winnable', mode, requireWinningPath); verified = !!deck; }
+    if (deck && verified && !winningPath && (requireWinningPath || (kind === 'restart' && settings.winningHints))) {
+      const result = await Solver.run('dealPath', [deck, mode, WIN_BUDGET]);
+      if (result && Array.isArray(result.path) && result.path.length) winningPath = result.path;
+      else { console.error('Could not retain a winning path for the requested deal.'); deck = null; required = true; }
+    }
   } finally { clearTimeout(slow); dealPending = false; }
   if (required && !deck) {
     dialog('Unable to deal', 'Could not generate the requested deal. Your current game has not changed. Please try again.',
       [{ img: 'ok-button', ok: true, tap: closeDialog }]);
     return false;
   }
-  deal(deck, daily, mode, verified);
+  deal(deck, daily, mode, verified, winningPath);
   if (debug) { S.debug = true; save(); updateDailyTag(); }
   if (kind === 'restart') { S.restarted = true; save(); }
   // the mode was switched again while we were shuffling: deal once more in the mode that's now chosen
@@ -507,7 +572,7 @@ async function newGame(kind) {
 }
 
 // Puts a new game on the table from a shuffle (a random one if deckIn is empty), saves it and plays the deal animation.
-function deal(deckIn, daily, mode, verified) {
+function deal(deckIn, daily, mode, verified, winningPath = null) {
   stopFx();
   const deck = deckIn ? deckIn.slice() : newDeck();
   S = { stock: [], waste: [], found: [[], [], [], []], tab: [[], [], [], [], [], [], []], up: Array(52).fill(false),
@@ -516,6 +581,11 @@ function deal(deckIn, daily, mode, verified) {
   for (let i = 0; i < 7; i++) for (let j = i; j < 7; j++) S.tab[j].push(deck.pop());
   for (let i = 0; i < 7; i++) S.up[S.tab[i][S.tab[i].length - 1]] = true;
   S.stock = deck;
+  if (winningPath) {
+    S.initialHintPath = winningPath;
+    S.hintPlan = { key: hintLayoutKey(S), next: null, path: winningPath, stock: false, unsure: false };
+    rememberVerified();
+  }
   undoStack = [];
   setMult(1); shownScore = 0; calloutQ.length = 0;
   save(); render(false, true); updateHud(true); updateDailyTag();
@@ -523,7 +593,13 @@ function deal(deckIn, daily, mode, verified) {
 }
 
 const snap = () => JSON.stringify(S);   // the whole game as a string, for undo
-function save() { LS.set('game', S); }   // so the game survives Android closing the app
+let saveWarning = false;
+function save() {
+  if (LS.set('game', S) === false) {
+    if (!saveWarning) callout('Could not save your game');
+    saveWarning = true;
+  } else saveWarning = false;
+}
 
 // the first move turns a deal into a game that counts as played (except Debug Win games)
 function markStarted() {
@@ -826,6 +902,11 @@ function tapStock() {
 // column for a king. null if there's nowhere.
 function autoTarget(src) {
   const cards = cardsAt(src); if (!cards.length) return null;
+  const plan = S.hintPlan, hint = plan && plan.key === hintLayoutKey(S) && plan.hint;
+  if (hint && hint.cards && hint.cards.length === cards.length && hint.cards.every((c, i) => c === cards[i])) {
+    const dst = hint.found != null ? { pile: 'found', i: hint.found } : { pile: 'tab', i: hint.col };
+    if (legal(src, dst)) return dst;
+  }
   const c = cards[0];
   if (cards.length === 1 && src.pile !== 'found') for (let f = 0; f < 4; f++) if (canFound(c, f)) return { pile: 'found', i: f };
   // non-empty tableau first
@@ -1228,14 +1309,45 @@ function nudge(cards) {
 // ---------- hint ----------
 // A hint follows a winning line when one is known. Otherwise it's the next useful move (KSolver.nextMove, which can't go
 // in circles), with a note that a win isn't certain. The note shows once, then again after an undo or after leaving a
-// winning line. With Settings -> Winning-path hints only, nothing but a winning line is suggested.
+// winning line.
 const NO_SURE_WIN = 'No sure win from here';
 //   hinting: waiting for the solver      unsureSeed: the game (its S.seed) the note was last shown in
-//   hintPlan: the line being followed: { key: the board it's for, next: the board once its hint is played,
+//   S.hintPlan: the line being followed: { key: the board it's for, next: the board once its hint is played,
 //     path: the moves left, stock: the hint is to draw, unsure: it isn't a known win }
-let hinting = false, hintPlan = null, unsureSeed = null;
+let hinting = false, unsureSeed = null;
 // a board as a string, to tell whether it's still the one a hint was worked out for
 const hintLayoutKey = g => JSON.stringify([g.tab, g.waste, g.stock, g.found, g.up, g.mode]);
+function rememberVerified() {
+  const { verifiedCheckpoint, ...game } = S;
+  S.verifiedCheckpoint = { key: hintLayoutKey(S), game: JSON.stringify(game) };
+}
+function canReturnToVerified() {
+  return !!(S && !S.won && S.verifiedCheckpoint && S.verifiedCheckpoint.game &&
+    S.verifiedCheckpoint.key !== hintLayoutKey(S));
+}
+function returnToVerified() {
+  if (!canReturnToVerified()) return;
+  const checkpoint = S.verifiedCheckpoint;
+  let restored;
+  try { restored = JSON.parse(checkpoint.game); }
+  catch (e) {
+    console.error('Could not restore verified checkpoint:', e);
+    dialog('Recovery unavailable', 'The saved verified position could not be restored. Your current game has not changed.',
+      [{ img: 'ok-button', ok: true, tap: closeDialog }]);
+    return;
+  }
+  if (!restored || !restored.tab || !restored.found || hintLayoutKey(restored) !== checkpoint.key) {
+    console.error('Invalid verified checkpoint.');
+    dialog('Recovery unavailable', 'The saved verified position is invalid. Your current game has not changed.',
+      [{ img: 'ok-button', ok: true, tap: closeDialog }]);
+    return;
+  }
+  undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift();
+  restored.started = !!(restored.started || S.started);
+  S = restored; S.verifiedCheckpoint = checkpoint; unsureSeed = null;
+  setMult(S.mult || 1); sfx('slide', { gain: .7 });
+  save(); updateHud(); render(); updateDailyTag(); closeDialog(); checkAutoFinish();
+}
 // the hintLayoutKey() of the board after playing hint h
 function hintNextLayout(h) {
   const g = { tab: S.tab.map(t => t.slice()), waste: S.waste.slice(), stock: S.stock.slice(),
@@ -1262,36 +1374,53 @@ async function showHint() {
   const asked = hintLayoutKey(S);
   const g = { tab: S.tab.map(t => t.slice()), down: S.tab.map(t => t.filter(c => !S.up[c]).length), stock: S.stock.slice(),
               waste: S.waste.slice(), found: S.found.map(f => f.length), mode: S.mode };
-  let path = null, failed = false, unsure = false;
+  const hintPlan = S.hintPlan;
+  let path = null, failed = false, unsure = false, checked = true;
   if (hintPlan && (!settings.winningHints || !hintPlan.unsure)) {
     if (hintPlan.key === asked) path = hintPlan.path;
     else if (hintPlan.next === asked) path = hintPlan.path.slice(hintPlan.stock ? 0 : 1);
   }
-  if (path && path.length) unsure = hintPlan.unsure;
+  const cached = !!(path && path.length);
+  if (cached) unsure = hintPlan.unsure;
   else {
     // daily deals are proven with a bigger budget, so their hints need the same one to find that win again
-    const result = await Solver.run('hint', [g, S.daily ? DAILY_BUDGET : HINT_BUDGET]);
+    const result = await Solver.run('hint', [g, S.daily ? DAILY_BUDGET : HINT_BUDGET, null, true]);
     failed = !result;
     path = result && result.path;
     unsure = !!result && !result.wins;
+  }
+  if (path && path.length && !unsure && (!cached || hintPlan.key !== asked || !hintPlan.checked) &&
+      (path[0][0] === 'wf' || path[0][0] === 'wt') && path[0][1] !== g.waste.length) {
+    let timeout;
+    const result = await Promise.race([
+      Solver.run('hint', [g, S.daily ? DAILY_BUDGET : HINT_BUDGET, path], 1500),
+      new Promise(resolve => { timeout = setTimeout(() => resolve(null), 1500); }),
+    ]);
+    clearTimeout(timeout);
+    if (!result) { checked = false; console.warn('Could not check preferred moves; continuing with the saved winning path.'); }
+    if (result && result.wins) path = result.path;
   }
   hinting = false;
   // the player moved, left, or opened a menu while we were thinking
   if (!S || hintLayoutKey(S) !== asked || current !== 'game' || dialogOpen()) return;
   let h = path && path.length && (!settings.winningHints || !unsure) ? hintFromOp(path[0], g) : null;
   if (h) {
-    hintPlan = { key: asked, next: hintNextLayout(h), path, stock: !!h.stock, unsure };
+    S.hintPlan = { key: asked, next: hintNextLayout(h), path, stock: !!h.stock, unsure, checked, hint: h };
     if (!unsure) unsureSeed = null;
     else if (unsureSeed !== S.seed) { unsureSeed = S.seed; callout(NO_SURE_WIN); }
   } else {
-    hintPlan = null;
     const steps = solvePlan();
     if (steps && steps.length) {
       const step = steps[0];
       h = step[0] === 'draw' ? { stock: true } :
         { cards: [step[0] === 'tab' ? top(S.tab[step[1]]) : top(S.waste)], found: step[2] };
     }
+    if (h) {
+      unsure = false;
+      S.hintPlan = { key: asked, next: hintNextLayout(h), path: [], stock: true, unsure: false, hint: h };
+    } else if (S.hintPlan) { delete S.hintPlan; save(); }
   }
+  if (h) { if (!unsure) rememberVerified(); save(); }
   if (!h) {
     if (failed) {
       dialog('Hint unavailable', 'The solver could not run. Please try again.',
@@ -1301,12 +1430,16 @@ async function showHint() {
     // only name things the player can do right now (Restart Deal isn't offered until a move has been made)
     const tries = [undoStack.length && 'Undo', S.verified && S.started ? 'Restart Deal' : 'New Game'].filter(Boolean).join(' or ');
     if (settings.winningHints) {
-      dialog('No winning path found', `Could not verify a winning path from this position. Try ${tries}, or turn off Winning-path hints only in Settings.`,
-        [{ img: 'ok-button', ok: true, tap: closeDialog }]);
+      const buttons = [];
+      if (canReturnToVerified()) buttons.push({ text: 'Return to verified position', tap: returnToVerified });
+      buttons.push({ img: 'ok-button', ok: true, tap: closeDialog });
+      dialog('No winning path found', `Could not verify a winning path from this position. It may still be winnable. Try ${tries}, or turn off Winning-path hints only in Settings.`, buttons);
       buzz('invalid'); return;
     }
-    dialog('No useful moves', `${S.verified ? 'This deal can be won, but it' : 'It'} looks like there's no way forward from here. Try ${tries}.`,
-      [{ img: 'ok-button', ok: true, tap: closeDialog }]);
+    const buttons = [];
+    if (canReturnToVerified()) buttons.push({ text: 'Return to verified position', tap: returnToVerified });
+    buttons.push({ img: 'ok-button', ok: true, tap: closeDialog });
+    dialog('No useful moves', `${S.verified ? 'The original deal was winnable, but it' : 'It'} looks like there's no way forward from here. Try ${tries}.`, buttons);
     buzz('invalid'); return;
   }
   flashHint(h);
@@ -1509,9 +1642,11 @@ function wire() {
     };
     const btns = [{ img: 'newgame', wide: true, tap: go('new') }];
     if (S && S.deck && S.started) btns.push({ text: 'Restart Deal', tap: go('restart') });
+    const canReturn = canReturnToVerified();
+    if (canReturn) btns.push({ text: 'Return to verified position', tap: returnToVerified });
     btns.push({ text: S && S.daily === todayStr() ? 'Daily Deal ✓' : 'Daily Deal', tap: go('daily') });
     btns.push({ img: 'cancel', wide: true, tap: closeDialog });
-    dialog('New game?', inProgress ? 'This one will count as a loss.' : '', btns);
+    dialog('New game?', inProgress ? (canReturn ? 'A new deal counts as a loss. Returning to the verified position does not.' : 'This one will count as a loss.') : '', btns);
   });
   wireImgBtn($('#btn-autofinish'), runAutoFinish);
   addEventListener('resize', () => { $$('.stars').forEach(el => el._tw = 0); sizeUp(); });

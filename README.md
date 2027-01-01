@@ -48,6 +48,9 @@ A personal rebuild of **Awesome Solitaire** by Wolter Group (iPhone/iPod touch, 
 - Winnable, Baby Mode and Daily deals are proven winnable before they're dealt. Hints follow a winning line when one is known, and otherwise suggest the next useful move
 - Settings → Winning-path hints only turns off those unverified suggestions. If no winning path is found from the current position, the game says so; that doesn't mean the position is unwinnable. Off by default
 - Hints can suggest moving a card from a foundation back to the tableau when that move has a verified winning continuation
+- With **Winnable deals only** and **Winning-path hints only** enabled before a new deal, the game saves a winning route. Following the hints keeps you on a verified path, including after reopening the saved game. If you deviate, the game searches from the new position; **Deal → Return to verified position** restores the last saved checkpoint and rolls back progress since then.
+- If a verified deal search is exhausted, the game can use a preverified recovery deal. Daily Deal recovery is deterministic; persistent Daily Deal solver errors are reported instead of substituting a different layout.
+- Settings separates gameplay and app options. See **Help → Hints** for details on each hint option.
 
 ## Android versions
 

@@ -165,7 +165,7 @@ test('a worker error resolves every pending request', async () => {
   const errors = [];
   const context = {
     Worker: function () { worker = this; this.postMessage = () => {}; this.terminate = () => {}; },
-    URL: { createObjectURL: () => 'blob:test' }, Blob: function () {},
+    URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} }, Blob: function () {},
     KSolverFactory: function () {}, console: { error: (...args) => errors.push(args) },
   };
   vm.runInNewContext(section('const Solver = (() => {', '\nconst WIN_BUDGET') + '\nglobalThis.solver = Solver;', context);
@@ -222,12 +222,14 @@ function hintHarness(game, responses, finishPlan = null) {
       }
       return { pile: 'waste', i: 0 };
     },
-    Solver: { run: async () => {
+    Solver: { run: async (_op, _args, timeoutMs) => {
+      if (timeoutMs) return null;
       const result = responses[calls.solver++];
       return result === 'error' ? null : { path: result ?? null, wins: !!result };
     } },
     solvePlan: () => finishPlan, flashHint: h => calls.flashes.push(h),
     dialog: (...args) => calls.dialogs.push(args), closeDialog: () => {}, buzz: () => {},
+    save: () => {}, setTimeout, clearTimeout, console,
   };
   vm.runInNewContext(hintSource, context);
   return { context, calls };
@@ -246,7 +248,7 @@ test('with nothing useful left, the message only suggests what the player can do
     assert.equal(calls.flashes.length, 0);
     assert.equal(calls.dialogs[0][0], 'No useful moves');
     assert.ok(calls.dialogs[0][1].endsWith(tries), calls.dialogs[0][1]);
-    assert.equal(/can be won/.test(calls.dialogs[0][1]), verified);
+    assert.equal(/The original deal was winnable/.test(calls.dialogs[0][1]), verified);
     assert.equal(JSON.stringify(game), before);
   }
 });
@@ -396,7 +398,8 @@ function hintPlayer(deck, mode, { verified = true, daily = null, budget = 60000,
     dialog: (title, message) => { context.message = `${title}: ${message}`; },
     save: () => {}, updateHud: () => {}, render: () => {}, scoreMove: () => {}, setMult: () => {},
     markStarted: () => { context.S.started = true; }, sfx: () => {}, buzz: () => {}, afterMove: () => {}, checkAutoFinish: () => {},
-    callout: t => { if (!/complete!$/.test(t)) notes.push(t); }, flipGlint: () => {}, setTimeout: () => {}, closeDialog: () => {},
+    callout: t => { if (!/complete!$/.test(t)) notes.push(t); }, flipGlint: () => {},
+    setTimeout, clearTimeout, console, closeDialog: () => {},
   };
   context.snap = () => JSON.stringify(context.S);
   vm.runInNewContext(
