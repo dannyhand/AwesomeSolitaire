@@ -267,12 +267,15 @@ function KSolverFactory(root) {
     return null;
   }
 
+  // the columns, to loop over
   const COLS = [0, 1, 2, 3, 4, 5, 6];
+  // columns that card c can move to from column `from`, or from the deck without it (kings: only the first empty one)
   function tableauSpots(tab, c, from) {
     if (rank(c) === 13) return COLS.filter(k => !tab[k].length).slice(0, 1);
     return COLS.filter(k => k !== from && tab[k].length &&
       red(c) !== red(tab[k][tab[k].length - 1]) && rank(tab[k][tab[k].length - 1]) === rank(c) + 1);
   }
+  // every move that turns over a hidden card, in solve()'s format, starting with the column that hides the most
   function uncoverMoves(g) {
     const { tab, down } = g, moves = [];
     const hiding = COLS.filter(k => down[k]).sort((a, b) => down[b] - down[a]);
@@ -285,7 +288,7 @@ function KSolverFactory(root) {
   // continuation immediately moves the card they uncover to a foundation.
   function preferredMoves(g) {
     const { tab, down, found, waste } = g, moves = [];
-    const toF = c => found[suit(c)] === rank(c) - 1;
+    const toF = c => found[suit(c)] === rank(c) - 1;   // can c go on its foundation?
     for (const a of COLS)
       if (tab[a].length > down[a] && toF(tab[a][tab[a].length - 1]))
         moves.push(['tf', a, tab[a][tab[a].length - 1]]);

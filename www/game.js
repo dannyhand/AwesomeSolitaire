@@ -323,6 +323,8 @@ function wireCropper() {
 //   deck: the shuffle it was dealt from      mode: draw 1 or 3      daily: the date, for a daily deal
 //   started: a move has been made      won      verified: the deal was proven winnable
 //   restarted, debug: how it was dealt (Restart Deal, Debug Win)      seed: varies the tilt of the waste cards
+//   initialHintPath: a winning line from the deal itself, if one was saved      hintPlan: see the hint section
+//   verifiedCheckpoint: the last position known to be winnable, { key: its hintLayoutKey(), game: all of S as a string }
 let S = null;
 let undoStack = [];    // S before each move, as strings (the last 300)
 let timerId = null;
@@ -348,9 +350,11 @@ const Solver = (() => {
     daily: ([date, mode, budget]) => ({ result: K.dailyDeck(date, mode, budget) }),
     // a Baby Mode deal
     easy: ([mode]) => K.easyDeck(mode),
-    // retain the same proof used to accept a new winnable deal
+    // a winning line for a whole deal, or null: the Baby Mode player's if it wins, else the solver's
     dealPath: ([deck, mode, budget]) => ({ path: K.blindPath(K.start(deck, mode)) || K.solveDeck(deck, mode, budget, true) || null }),
-    // a winning line if one turns up (the Baby Mode player's, else the solver's), otherwise just the next useful move
+    // a winning line if one turns up (the Baby Mode player's, else the solver's), otherwise just the next useful move.
+    // When the line starts by drawing, a move that's already on the table is suggested instead if it can be won from there
+    // too. cachedPath: a winning line that's already known. skipPreferences: take the line as it is, which is quicker.
     hint: ([g, budget, cachedPath, skipPreferences]) => {
       let path = cachedPath || K.blindPath(g) || K.solve(g, budget, true) || K.recoveryPath(g, budget);
       let next = null;
@@ -383,15 +387,17 @@ const Solver = (() => {
       return { path: path || (next ? [next] : null), wins: !!path };
     },
   });
-  // the worker, started the first time it's needed; false if it can't be
+  // the worker's whole script: the solver, the jobs above, and a handler that runs them
   function source() {
     return `${KSolverFactory.toString()}\nconst K = KSolverFactory(self);\nconst ops = (${ops.toString()})(K);\n` +
       `onmessage = e => { try { postMessage({ id: e.data.id, r: ops[e.data.op](e.data.args) }); } catch (err) { postMessage({ id: e.data.id, error: String(err) }); } };`;
   }
+  // a new worker; throws if the browser won't start one
   function makeWorker() {
     const url = URL.createObjectURL(new Blob([source()], { type: 'text/javascript' }));
     try { return new Worker(url); } finally { URL.revokeObjectURL(url); }
   }
+  // the shared worker, started the first time it's needed; false if it can't be
   function get() {
     if (worker !== null) return worker;
     try {
@@ -409,7 +415,8 @@ const Solver = (() => {
     } catch (e) { console.error('Could not start solver worker:', e); worker = false; }
     return worker;
   }
-  // runs one job -> a promise for its result, or for null if it failed
+  // Runs one job -> a promise for its result, or for null if it failed. With timeoutMs it gets a worker of its own, which
+  // is stopped after that long (null again), so an optional search can't hold up the shared one.
   function run(op, args, timeoutMs) {
     return new Promise(res => {
       if (timeoutMs) {
@@ -417,12 +424,13 @@ const Solver = (() => {
         try { w = makeWorker(); }
         catch (e) { console.error('Could not start optional solver worker:', e); res(null); return; }
         let finished = false;
+        // hands over the result and stops the worker; only the first call counts
         const done = result => {
           if (finished) return;
           finished = true; clearTimeout(timer); w.terminate(); res(result);
         };
         const timer = setTimeout(() => done(null), timeoutMs);
-        w.onmessage = e => {
+        w.onmessage = e => {   // the answer (null if the job failed)
           if (e.data.error) console.error('Optional solver operation failed:', e.data.error);
           done(e.data.error ? null : e.data.r);
         };
@@ -475,7 +483,7 @@ const prefetch = {}, suspendPrefetch = {};     // by kind + mode: the promised d
 // starts on the next deal, unless one is already waiting
 function prefetchDeal(kind, mode) { const k = kind + mode; if (!prefetch[k] && !suspendPrefetch[k]) prefetch[k] = Solver.run(kind, kind === 'easy' ? [mode] : [mode, WIN_BUDGET]); }
 // The next solved deal; also starts on the one after it. A search that finds nothing is tried once more. After that, or
-// if the solver fails, it's a backup deal.
+// if the solver fails, it's a backup deal. deferPrefetch: don't start on the one after it yet.
 async function takeDeal(kind, mode, deferPrefetch = false) {
   const k = kind + mode;
   delete suspendPrefetch[k];
@@ -493,7 +501,8 @@ async function takeDeal(kind, mode, deferPrefetch = false) {
   if (!deferPrefetch) prefetchDeal(kind, mode);   // have the next one ready
   return result;
 }
-// gets a deal ready for whichever setting is on (Baby Mode comes before Winnable)
+// Gets a deal ready for whichever setting is on (Baby Mode comes before Winnable). Not with Winnable and Winning-path
+// hints only both on: those deals also need their winning line, and hints shouldn't have to wait for the next deal.
 const prefetchWinnable = mode => {
   if (!(settings.winnable && settings.winningHints)) prefetchDeal(settings.baby ? 'easy' : 'winnable', mode);
 };
@@ -534,7 +543,8 @@ function easyDeck(mode) {
 }
 // Deals a new game. kind: 'new' (random, unless Debug Win, Baby Mode or Winnable is on, checked in that order),
 // 'restart' (the same cards again) or 'daily'. -> true once it's dealt; false if it couldn't be, which leaves the current
-// game as it was. Does nothing if a deal is already on its way.
+// game as it was. Does nothing if a deal is already on its way. With Winnable and Winning-path hints only both on, the
+// deal's winning line is saved with it, and a restart reuses it.
 async function newGame(kind) {
   if (dealPending) return; dealPending = true;
   let deck = null, daily = null, mode = settings.mode, debug = false, verified = false, required = false, winningPath = null;
@@ -553,7 +563,8 @@ async function newGame(kind) {
     else if (settings.baby) { required = true; deck = await takeDeal('easy', mode, requireWinningPath); verified = !!deck; }
     else if (settings.winnable) { required = true; deck = await takeDeal('winnable', mode, requireWinningPath); verified = !!deck; }
     if (deck && verified && !winningPath && (requireWinningPath || (kind === 'restart' && settings.winningHints))) {
-      const result = await Solver.run('dealPath', [deck, mode, WIN_BUDGET]);
+      // daily deals are proven with a bigger budget, so a restarted one needs the same one to find that win again
+      const result = await Solver.run('dealPath', [deck, mode, daily ? DAILY_BUDGET : WIN_BUDGET]);
       if (result && Array.isArray(result.path) && result.path.length) winningPath = result.path;
       else { console.error('Could not retain a winning path for the requested deal.'); deck = null; required = true; }
     }
@@ -572,6 +583,7 @@ async function newGame(kind) {
 }
 
 // Puts a new game on the table from a shuffle (a random one if deckIn is empty), saves it and plays the deal animation.
+// winningPath: a line that wins it, in the solver's format, for hints to follow.
 function deal(deckIn, daily, mode, verified, winningPath = null) {
   stopFx();
   const deck = deckIn ? deckIn.slice() : newDeck();
@@ -593,7 +605,8 @@ function deal(deckIn, daily, mode, verified, winningPath = null) {
 }
 
 const snap = () => JSON.stringify(S);   // the whole game as a string, for undo
-let saveWarning = false;
+let saveWarning = false;   // has the player been told that saving isn't working?
+// Saves the game, so it survives Android closing the app. Says so once if it can't (storage is full or blocked).
 function save() {
   if (LS.set('game', S) === false) {
     if (!saveWarning) callout('Could not save your game');
@@ -898,8 +911,8 @@ function tapStock() {
   }, { kind: recycle ? 'recycle' : 'draw' });
 }
 
-// Where a tapped card should go: its foundation, else the next column that takes it (looking right first), else an empty
-// column for a king. null if there's nowhere.
+// Where a tapped card should go: where the hint on screen says, else its foundation, else the next column that takes it
+// (looking right first), else an empty column for a king. null if there's nowhere.
 function autoTarget(src) {
   const cards = cardsAt(src); if (!cards.length) return null;
   const plan = S.hintPlan, hint = plan && plan.key === hintLayoutKey(S) && plan.hint;
@@ -1309,22 +1322,27 @@ function nudge(cards) {
 // ---------- hint ----------
 // A hint follows a winning line when one is known. Otherwise it's the next useful move (KSolver.nextMove, which can't go
 // in circles), with a note that a win isn't certain. The note shows once, then again after an undo or after leaving a
-// winning line.
+// winning line. With Settings -> Winning-path hints only, nothing but a winning line is suggested.
 const NO_SURE_WIN = 'No sure win from here';
 //   hinting: waiting for the solver      unsureSeed: the game (its S.seed) the note was last shown in
 //   S.hintPlan: the line being followed: { key: the board it's for, next: the board once its hint is played,
-//     path: the moves left, stock: the hint is to draw, unsure: it isn't a known win }
+//     path: the moves left, stock: the hint is to draw, unsure: it isn't a known win,
+//     checked: moves already on the table were considered before drawing, hint: what was highlighted }
 let hinting = false, unsureSeed = null;
 // a board as a string, to tell whether it's still the one a hint was worked out for
 const hintLayoutKey = g => JSON.stringify([g.tab, g.waste, g.stock, g.found, g.up, g.mode]);
+// saves the current position as the last one known to be winnable
 function rememberVerified() {
   const { verifiedCheckpoint, ...game } = S;
   S.verifiedCheckpoint = { key: hintLayoutKey(S), game: JSON.stringify(game) };
 }
+// is there a saved winnable position other than the current one?
 function canReturnToVerified() {
   return !!(S && !S.won && S.verifiedCheckpoint && S.verifiedCheckpoint.game &&
     S.verifiedCheckpoint.key !== hintLayoutKey(S));
 }
+// The Return to verified position button: goes back to the last position known to be winnable, with the score, moves and time
+// it had. Undo takes this back. Says so and changes nothing if the saved position can't be read.
 function returnToVerified() {
   if (!canReturnToVerified()) return;
   const checkpoint = S.verifiedCheckpoint;
@@ -1343,7 +1361,8 @@ function returnToVerified() {
     return;
   }
   undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift();
-  restored.started = !!(restored.started || S.started);
+  // these are set after the deal's own checkpoint was saved, so carry them over from the game being played
+  for (const flag of ['started', 'restarted', 'debug']) if (S[flag]) restored[flag] = true;
   S = restored; S.verifiedCheckpoint = checkpoint; unsureSeed = null;
   setMult(S.mult || 1); sfx('slide', { gain: .7 });
   save(); updateHud(); render(); updateDailyTag(); closeDialog(); checkAutoFinish();
