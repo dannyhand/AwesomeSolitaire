@@ -1,3 +1,4 @@
+// Tests for solved deals and the winning routes saved with them. Run with: node --test tests/winnable-deals.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -7,6 +8,7 @@ const solver = require('../www/solver.js');
 
 const source = fs.readFileSync(path.join(__dirname, '../www/game.js'), 'utf8');
 
+// the part of game.js from one piece of text up to another; fails if either has been renamed
 function section(start, end) {
   const first = source.indexOf(start);
   const last = source.indexOf(end, first);
@@ -14,6 +16,8 @@ function section(start, end) {
   return source.slice(first, last);
 }
 
+// newGame() with a game already on the table and everything around it faked. options: settings, result (the deck every kind
+// of deal gets), pathResult (the solver's answer). -> { context, calls: deals and dialogs, previous: the game on the table }
 function gameContext(options = {}) {
   const previous = { deck: [8, 9], mode: 3, started: true };
   const calls = { deals: [], dialogs: [] };
@@ -30,7 +34,7 @@ function gameContext(options = {}) {
       calls.deals.push({ deck, daily, mode, verified, winningPath });
       context.S = { mode, started: false };
     },
-    WIN_BUDGET: 60000,
+    WIN_BUDGET: 60000, DAILY_BUDGET: 100000,
     Solver: { run: async () => options.pathResult ?? null },
     console: { error: () => {} },
     dialog: (...args) => calls.dialogs.push(args),
@@ -45,6 +49,8 @@ function gameContext(options = {}) {
   return { context, calls, previous };
 }
 
+// the deal-picking code with a fake solver that gives these answers in order, then null
+// -> { context.api, math (to control random picks), calls to the solver, warnings }
 function recoveryContext(responses) {
   const calls = [], warnings = [];
   const math = Object.create(Math);
@@ -288,6 +294,20 @@ test('restarting an older verified deal preserves the current game if its route 
   assert.equal(await context.newGame('restart'), false);
   assert.equal(context.S, previous);
   assert.equal(calls.dialogs[0][0], 'Unable to deal');
+});
+
+test('a hard daily deal can be restarted with winning-path hints on', async () => {
+  const date = '2027-03-13', deck = solver.dailyDeck(date, 1, 100000).deck;   // the usual budget can't find this one's win
+  const { context, calls } = gameContext({ settings: { mode: 1, winningHints: true } });
+  Object.assign(context.S, { deck, daily: date, mode: 1, verified: true });
+  context.Solver.run = async (op, [cards, mode, budget]) => {
+    assert.equal(op, 'dealPath');
+    return { path: solver.blindPath(solver.start(cards, mode)) || solver.solveDeck(cards, mode, budget, true) || null };
+  };
+  assert.equal(await context.newGame('restart'), true);
+  assert.equal(calls.dialogs.length, 0);
+  assert.equal(calls.deals[0].daily, date);
+  assert.ok(calls.deals[0].winningPath.length);
 });
 
 test('a solver worker failure resolves all waiting requests', async () => {

@@ -499,6 +499,37 @@ async def t_debug_win(b):
             check(f'Debug Win (Draw {mode}): the following game is a normal deal', not (await a.S()).get('debug'))
 
 
+async def t_return_in_debug_win(b):
+    """Return to verified position in a Debug Win game: the win still stays out of the stats"""
+    async with App(b, settings={'mode': 1, 'winnable': True, 'winningHints': True, 'debugWin': True}) as a:
+        await a.play(); stats0 = await a.ev("JSON.stringify(__T.stats)")
+        await a.ev("__T.tapStock()"); await a.pg.wait_for_timeout(300)
+        await a.pg.click('#btn-deal'); await a.pg.wait_for_timeout(300); await a.pg.click('#dlg-btns button:has-text("Return to verified")'); await a.pg.wait_for_timeout(300)
+        s = await a.S(); check('Return to verified position: back to the deal, and still a Debug Win game', s['debug'] and not s['waste'] and s['moves'] == 0, [s.get('debug'), s['waste'], s['moves']])
+        for _ in range(250):   # follow hints to the win
+            await a.idle()
+            if await a.ev("__T.S.won"): break
+            await a.ev("""(async () => { await __T.showHint(); const S = __T.S, h = S.hintPlan && S.hintPlan.hint; if (!h) return;
+                if (h.stock) return __T.tapStock();
+                const c = h.cards[0], i = S.tab.findIndex(t => t.includes(c)), f = S.found.findIndex(p => p.includes(c));
+                __T.doMove(i >= 0 ? { pile: 'tab', i, j: S.tab[i].indexOf(c) } : f >= 0 ? { pile: 'found', i: f } : { pile: 'waste', i: 0 },
+                  h.found != null ? { pile: 'found', i: h.found } : { pile: 'tab', i: h.col }); })()""")
+        await a.pg.wait_for_timeout(300)
+        check('Return to verified position: winning that Debug Win game leaves stats alone', await a.ev("__T.S.won") and await a.ev("JSON.stringify(__T.stats)") == stats0, await a.ev("JSON.stringify(__T.stats)"))
+        check('no page errors (Return in Debug Win)', not a.errors, a.errors)
+
+
+async def t_restart_hard_daily(b):
+    """a daily deal that takes the bigger search can still be restarted with Winning-path hints only on"""
+    async with App(b, settings={'mode': 1, 'winningHints': True}) as a:
+        await a.play()
+        await a.ev("(() => { __T.deal(KSolver.dailyDeck('2027-03-13', 1, 100000).deck, '2027-03-13', 1, true); })()"); await a.idle()
+        tab = (await a.S())['tab']; await a.ev("__T.tapStock()"); await a.pg.wait_for_timeout(300)
+        await a.pg.click('#btn-deal'); await a.pg.wait_for_timeout(300); await a.pg.click('#dlg-btns button:has-text("Restart Deal")'); await a.pg.wait_for_timeout(1500); await a.idle()
+        s = await a.S()
+        check('Restart Deal works on a hard daily deal with Winning-path hints only on', s['tab'] == tab and s['moves'] == 0 and s['daily'] == '2027-03-13' and not await a.pg.is_visible('#dialog'), s['moves'])
+
+
 async def t_baby_mode(b):
     """Baby Mode: always easy deals, and it stays on until it's turned off"""
     for mode in [1, 3]:
@@ -646,7 +677,7 @@ async def main():
                  t_hints_without_a_win, t_hint_leaves_menu_open, t_play_keeps_chosen_deals,
                  t_restart_and_daily, t_back_button, t_scoring_no_farming, t_settings_persist, t_mode_switch_started_game, t_old_save, t_timer,
                  t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_menu_pan, t_full_game_wins, t_debug_win, t_baby_mode, t_new_game_dialog_counts_loss, t_custom_art, t_stars_toggle]
-        tests.append(t_winning_path_hint_setting)
+        tests += [t_winning_path_hint_setting, t_return_in_debug_win, t_restart_hard_daily]
         for t in tests: await run(t.__name__, t, b)
         await b.close()
     w = max(len(n) for n, _, _ in results)

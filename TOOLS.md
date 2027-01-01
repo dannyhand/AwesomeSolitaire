@@ -9,5 +9,6 @@ Scripts for working on the game. None of them end up in the app.
 | `tools/make_backgrounds.py` | Rebuilds the high-resolution Lo-Fi and Mundane backgrounds |
 | `tools/upscale.py` | Makes the high-resolution art (the README has the commands) |
 | `tools/claude/settings_screenshot.py` | Retakes the README's Settings screenshot. Run it after changing how Settings looks |
+| `tools/claude/hint_check.js` | Follows hints on many deals and checks a year of daily deals. Run it after changing hints or the solver |
 
 Each script explains its options at the top.

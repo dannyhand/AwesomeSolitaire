@@ -1,3 +1,5 @@
+// Tests for hints, saved winning routes and Return to verified position. Run with: node --test tests/hints.test.js
+// game.js can't be loaded without a page, so these cut the parts they need out of its source and run them with stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -11,6 +13,7 @@ const end = source.indexOf('function flashHint(h)', start);
 assert.ok(start >= 0 && end > start);
 const hintSource = source.slice(start, end);
 
+// an empty table, for tests that only need a few cards
 function state() {
   return {
     tab: [[], [], [], [], [], [], []], stock: [], waste: [], found: [[], [], [], []],
@@ -18,6 +21,8 @@ function state() {
   };
 }
 
+// The hint code on a given table, with a fake solver that gives these answers in order ('error' = it broke). finishPlan is
+// what solvePlan() returns. -> { context, calls: solver runs, hints shown, dialogs, notes; set menuOpen to fake an open menu }
 function harness(game, responses, finishPlan = null) {
   const calls = { solver: 0, flashes: [], dialogs: [], callouts: [], menuOpen: false };
   const context = {
@@ -297,6 +302,22 @@ test('a verified checkpoint survives reload and can be restored beyond the undo 
   assert.ok(restored.S.hintPlan.path.length);
 });
 
+test('returning to the verified deal keeps it marked as a Debug Win or restarted game', () => {
+  for (const flag of ['debug', 'restarted']) {
+    const game = state(); game.tab[0] = [0];
+    const { context } = harness(game, []);
+    Object.assign(context, { snap: () => JSON.stringify(context.S), setMult: () => {}, sfx: () => {}, updateHud: () => {},
+      render: () => {}, updateDailyTag: () => {}, checkAutoFinish: () => {} });
+    context.rememberVerified();                   // deal() saves the position first...
+    game[flag] = true;                            // ...and newGame() sets these afterwards
+    game.found[0].push(game.tab[0].pop());
+    context.returnToVerified();
+    assert.deepEqual(Array.from(context.S.tab[0]), [0]);
+    assert.equal(context.S[flag], true);
+    assert.equal(context.S[flag === 'debug' ? 'restarted' : 'debug'], undefined);
+  }
+});
+
 test('a corrupt verified checkpoint reports failure without changing the game', () => {
   const game = state(); game.verifiedCheckpoint = { key: 'other', game: '{' };
   const { context, calls } = harness(game, []);
@@ -385,6 +406,7 @@ test('winning-path-only mode preserves solver errors and complete auto-finish hi
   assert.equal(JSON.stringify(finish.calls.flashes[0]), JSON.stringify({ cards: [0], found: 0 }));
 });
 
+// the part of game.js from one piece of text up to another; fails if either has been renamed
 function sourceSection(start, end) {
   const first = source.indexOf(start), last = source.indexOf(end, first);
   assert.ok(first >= 0 && last > first);
@@ -490,6 +512,7 @@ test('a later uncovering move is preferred if the first cannot be verified', () 
   assert.equal(JSON.stringify(game), before);
 });
 
+// a real position that can only be won by taking a card back off a foundation
 function foundationRecoveryPosition() {
   return {
     tab: [[25,37,23,35,8,46,19,31,4,29,15],[36,22,34,7,45,18],[32,5,30,3],[50],[33],[20,38,9,14,51],[24,10,2,44,16]],
@@ -518,6 +541,8 @@ for (const mode of [1, 3]) {
   });
 }
 
+// Plays game.js's own hints through its own rules until the game is won. Fails on an illegal move, a missing hint, or a board
+// that comes back. firstHint: what the first hint has to be.
 async function followVerifiedHints(game, firstHint) {
   const context = {
     S: game, settings: { winningHints: true }, undoStack: [], finishing: false, drag: null, current: 'game',
@@ -661,6 +686,7 @@ for (const mode of [1, 3]) {
       if (!solver.solveDeck(deck, mode, 60000)) continue;
       tested++;
       let saved = null, pathRequests = 0;
+      // a freshly opened game with this saved state, whose solver can only find a new deal's route
       const createContext = savedState => {
         const context = {
           S: savedState, settings: { mode, winnable: true, winningHints: true, baby: false },
