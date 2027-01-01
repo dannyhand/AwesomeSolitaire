@@ -37,7 +37,7 @@ import androidx.webkit.WebViewAssetLoader;
 public class MainActivity extends Activity {
     private WebView web;
 
-    // Sets up the web view and its bridges to the game, then loads the game.
+    // Sets up the web view and its bridges to the game, then loads the game (or the page Android saved, if it restarted this).
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
         });
         // <input type="file"> (custom card back / background) opens the system picture picker
         web.setWebChromeClient(new WebChromeClient() {
+            // opens the picker; onActivityResult() hands the picture to cb, and null tells the page that nothing was picked
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (fileCb != null) fileCb.onReceiveValue(null);
@@ -220,7 +221,7 @@ public class MainActivity extends Activity {
     /** Haptics bridge for the game (window.AndroidHaptics). */
     static class Haptics {
         private final Vibrator vib;
-        // on devices without a vibrator, vib is null or says it has none, and pattern() does nothing
+        // Gets the phone's vibrator. Without one, vib is null or says it has none, and pattern() does nothing.
         Haptics(Context c) { vib = (Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE); }
         // Vibrates in a pattern, e.g. pattern("0,12,40,12", "0,90,0,120"): how long each step lasts (ms) and how strong it is
         // (0-255). Older phones, or ones that can't vary the strength, just use the timings.
@@ -242,6 +243,7 @@ public class MainActivity extends Activity {
 
     // pause the page's animations while the app is in the background
     @Override protected void onPause() { super.onPause(); web.onPause(); }
+    // the web view carries on when the app is back in front
     @Override protected void onResume() { super.onResume(); web.onResume(); }
     // lets onCreate() pick up the same page if Android restarts the activity (the page saves the game itself)
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }

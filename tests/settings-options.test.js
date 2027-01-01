@@ -15,22 +15,23 @@ test('settings options render and update their selected artwork', () => {
   // a stand-in for one option button; art.image is the picture it shows
   const option = dataset => {
     const art = {};
-    return { dataset, art, querySelector: selector => selector === '.opt-art' ? art : null };
+    return { dataset, art, querySelector: selector => selector === '.opt-art' ? art : null };   // finds its picture
   };
   const modes = ['1', '3'].map(mode => option({ mode }));
   const flavors = ['awesome', 'lofi'].map(flavor => option({ flavor }));
   const controls = new Map();
-  const row = { querySelector: () => ({ style: {} }), classList: { toggle() {} } };
+  const row = { querySelector: () => ({ style: {} }), classList: { toggle() {} } };   // a row for your own art; not looked at
   const settings = { mode: 1, flavor: 'awesome' };
   const context = {
     settings, Custom: {}, S: null,
-    $$: selector => selector === '[data-mode]' ? modes : flavors,
+    $$: selector => selector === '[data-mode]' ? modes : flavors,   // finds the option buttons
+    // finds anything else on the screen: the same made-up element each time it is asked for
     $: selector => {
       if (selector.startsWith('.custom-row')) return row;
       if (!controls.has(selector)) controls.set(selector, {});
       return controls.get(selector);
     },
-    setBtnImg: (art, name) => { art.image = name; },
+    setBtnImg: (art, name) => { art.image = name; },   // notes the picture a button gets
   };
   vm.runInNewContext(source.slice(start, end), context);
   context.renderSettings();
@@ -48,6 +49,7 @@ test('Settings separates gameplay and app options, and Help explains hints', () 
   const settings = html.match(/<section id="settings"[\s\S]*?<\/section>/)[0];
   const gameplay = settings.match(/<h2 class="label">Gameplay options<\/h2>([\s\S]*?)<h2 class="label">App options<\/h2>/)[1];
   const app = settings.match(/<h2 class="label">App options<\/h2>([\s\S]*)/)[1];
+  // the switches in a part of the page, in order
   const ids = section => Array.from(section.matchAll(/<input type="checkbox" id="([^"]+)"/g), match => match[1]);
 
   assert.deepEqual(ids(gameplay), ['opt-autofinish', 'opt-winnable', 'opt-winning-hints', 'opt-baby', 'opt-debugwin']);

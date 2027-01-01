@@ -30,7 +30,7 @@ const colX = i => 3 + i * 45;                    // left edge of column i on the
 const LS = {
   // the value saved under k, or d if it's missing or can't be read
   get(k, d) { try { const v = localStorage.getItem('aws.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  // saves v under k; the game can continue if storage is full or blocked
+  // saves v under k -> false if it couldn't (storage is full or blocked); the game runs on either way
   set(k, v) { try { localStorage.setItem('aws.' + k, JSON.stringify(v)); return true; } catch (e) { console.error('Could not save ' + k + ':', e); return false; } }
 };
 // saved settings on top of the defaults (new players start on Draw 3)
@@ -39,7 +39,7 @@ if (!FLAVORS.includes(settings.flavor)) settings.flavor = 'awesome';
 window.Sfx && (Sfx.enabled = settings.sound); window.Haptic && (Haptic.enabled = settings.haptics);
 // sfx plays a sound and buzz a haptic pattern (sound.js). Card sounds only play while the game is on screen, so a
 // redeal in the background, from Settings, stays silent.
-const sfx = (n, o) => window.Sfx && (n === 'tap' || current === 'game') && Sfx.play(n, o), buzz = k => window.Haptic && Haptic.buzz(k);
+const sfx = (n, o) => window.Sfx && (n === 'tap' || current === 'game') && Sfx.play(n, o), buzz = k => window.Haptic && Haptic.buzz(k);   // play a sound; play a haptic pattern
 const HD = new Set(window.HD_FILES || []);   // files that have a high-res copy (hdlist.js)
 // path of an image file: the high-res copy if that setting is on and there is one
 const IMG = f => (settings.hires && HD.has(f) ? 'img/hd/' : 'img/') + f;
@@ -296,6 +296,7 @@ function finishCrop() {
 function wireCropper() {
   const view = $('.crop-view'), pts = Crop.ptrs;
   view.addEventListener('pointerdown', e => { view.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); Crop.pinch = null; });
+  // one finger drags the picture, two also zoom it
   view.addEventListener('pointermove', e => {
     const p = pts.get(e.pointerId); if (!p || !Crop.img) return;
     if (pts.size === 1) { Crop.cx -= (e.clientX - p.x) / Crop.s; Crop.cy -= (e.clientY - p.y) / Crop.s; p.x = e.clientX; p.y = e.clientY; drawCropper(); return; }
@@ -353,14 +354,16 @@ const Solver = (() => {
     // a winning line for a whole deal, or null: the Baby Mode player's if it wins, else the solver's
     dealPath: ([deck, mode, budget]) => ({ path: K.blindPath(K.start(deck, mode)) || K.solveDeck(deck, mode, budget, true) || null }),
     // a winning line if one turns up (the Baby Mode player's, else the solver's), otherwise just the next useful move.
-    // When the line starts by drawing, a move that's already on the table is suggested instead if it can be won from there
-    // too. cachedPath: a winning line that's already known. skipPreferences: take the line as it is, which is quicker.
+    // When the line starts by drawing, a move that can be made right away is suggested instead, if the game can still be won
+    // after it. cachedPath: a winning line that's already known. skipPreferences: take the line as it is, which is quicker.
     hint: ([g, budget, cachedPath, skipPreferences]) => {
       let path = cachedPath || K.blindPath(g) || K.solve(g, budget, true) || K.recoveryPath(g, budget);
       let next = null;
       if (!skipPreferences && path && path.length && (path[0][0] === 'wf' || path[0][0] === 'wt') && path[0][1] !== g.waste.length) {
         const candidates = K.preferredMoves(g);
         for (const candidate of candidates) {
+          // the position after this move. partial: it splits a run without uncovering a hidden card, so it's only worth it
+          // if the card it frees goes to its foundation next
           const after = { ...g, tab: g.tab.map(t => t.slice()), down: g.down.slice(), waste: g.waste.slice(), found: g.found.slice() };
           let partial = false;
           if (candidate[0] === 'tt') {
@@ -434,12 +437,13 @@ const Solver = (() => {
           if (e.data.error) console.error('Optional solver operation failed:', e.data.error);
           done(e.data.error ? null : e.data.r);
         };
-        w.onerror = e => { console.error('Optional solver worker failed:', e.message); done(null); };
+        w.onerror = e => { console.error('Optional solver worker failed:', e.message); done(null); };   // the worker broke
         try { w.postMessage({ id: 0, op, args }); }
         catch (e) { console.error('Could not send optional solver request:', e); done(null); }
         return;
       }
       const w = get();
+      // workers aren't allowed: do the job on the page, right after this
       if (!w) { setTimeout(() => {
         try { res(ops(window.KSolver)[op](args)); }
         catch (e) { console.error('Solver operation failed:', e); res(null); }
@@ -544,7 +548,7 @@ function easyDeck(mode) {
 // Deals a new game. kind: 'new' (random, unless Debug Win, Baby Mode or Winnable is on, checked in that order),
 // 'restart' (the same cards again) or 'daily'. -> true once it's dealt; false if it couldn't be, which leaves the current
 // game as it was. Does nothing if a deal is already on its way. With Winnable and Winning-path hints only both on, the
-// deal's winning line is saved with it, and a restart reuses it.
+// deal's winning line is saved with it. A restart reuses that line, or looks for one if Winning-path hints only is on.
 async function newGame(kind) {
   if (dealPending) return; dealPending = true;
   let deck = null, daily = null, mode = settings.mode, debug = false, verified = false, required = false, winningPath = null;
@@ -1063,7 +1067,8 @@ function winShow() {
     spawnSparks((pileX + cw / 2) / dpr, (pileY + ch / 2) / dpr, { n: last ? 60 : 10, sx: CW * U, sy: CH * .6 * U, speed: last ? [30, 140] : [15, 70],
       dir: -Math.PI / 2, fan: Math.PI * 1.7, life: last ? [1.4, 2.6] : [.6, 1.2], size: last ? [6, 16] : [5, 12], colors: SPARK, halo: .5 });
   }));
-  // 3. rain: back in from the top at a random spot, tumbling, then wait offscreen and fall again
+  // 3. rain: back in from the top at a random spot, tumbling, then wait offscreen and fall again.
+  // This sends a card off to wait (`first`: it was only just flung, so it comes back sooner)
   const respawn = (f, first) => {
     f.phase = 'wait'; f.wait = first ? Math.random() * 12 : 8 + Math.random() * 26;
   };
@@ -1121,15 +1126,15 @@ function layoutGeo() {
     // foundations in a 2x2 block on one side, deck with the waste fanned downward on the other
     const topY = 8, side = lefty ? 3 + CW + 12 : 3 + 92 + 12, R = BW_LAND - 3 - 92;
     const fx = lefty ? R : 3, sx = lefty ? 3 : BW_LAND - 3 - CW;
-    return { BW: BW_LAND, topY, tabY: topY, bottom, tabX: i => side + i * 45,
+    return { BW: BW_LAND, topY, tabY: topY, bottom, tabX: i => side + i * 45,   // tabX: the left edge of column i
       foundP: [0, 1, 2, 3].map(f => ({ x: fx + (f % 2) * 48, y: topY + Math.floor(f / 2) * (CH + 8) })),
-      stockP: { x: sx, y: topY }, waste: (p, n) => ({ x: sx, y: topY + CH + 10 + p * 16 }) };
+      stockP: { x: sx, y: topY }, waste: (p, n) => ({ x: sx, y: topY + CH + 10 + p * 16 }) };   // the waste fans out downward
   }
   const topY = 8 + Math.min(28, Math.max(0, (H - 480) * 0.12));
   return { BW: BW_PORTRAIT, topY, tabY: topY + CH + 12, bottom, tabX: colX,
     foundP: (lefty ? [3, 4, 5, 6] : [0, 1, 2, 3]).map(i => ({ x: colX(i), y: topY })),
     stockP: { x: colX(lefty ? 0 : 6), y: topY },
-    waste: (p, n) => ({ x: lefty ? colX(1) + p * 13 : colX(5) - (n - 1 - p) * 13, y: topY }) };
+    waste: (p, n) => ({ x: lefty ? colX(1) + p * 13 : colX(5) - (n - 1 - p) * 13, y: topY }) };   // sideways, next to the deck, with the top card on the right
 }
 
 const px = v => (v * U).toFixed(2) + 'px';   // logical points -> CSS px
@@ -1237,6 +1242,7 @@ function render(instant, dealing) {
       if (i % 3 === 0) setTimeout(() => sfx('place', { gain: .35, vary: .15, throttle: .08 }), i * STEP + FLY * .4);
     });
     setTimeout(() => cardEls.forEach(el => el.classList.remove('nofx')), 50);
+    // once they've landed, the top card of each column flips face-up, left to right
     S.tab.forEach((t, i) => setTimeout(() => {
       if (!S || S.tab[i] !== t || !t.length) return;
       const c = top(t), p = positions[c];
@@ -1408,6 +1414,8 @@ async function showHint() {
     path = result && result.path;
     unsure = !!result && !result.wins;
   }
+  // The line starts by drawing: see if there's a move to make first that wins too. It gets 1.5 seconds, and without an answer
+  // the hint is simply to draw.
   if (path && path.length && !unsure && (!cached || hintPlan.key !== asked || !hintPlan.checked) &&
       (path[0][0] === 'wf' || path[0][0] === 'wt') && path[0][1] !== g.waste.length) {
     let timeout;
@@ -1436,6 +1444,7 @@ async function showHint() {
     }
     if (h) {
       unsure = false;
+      // there's no line to follow here; this only remembers the move, so that tapping the card makes it
       S.hintPlan = { key: asked, next: hintNextLayout(h), path: [], stock: true, unsure: false, hint: h };
     } else if (S.hintPlan) { delete S.hintPlan; save(); }
   }
@@ -1474,13 +1483,14 @@ function hintFromOp(u, g) {
   if (S.waste.length && top(S.waste) === c) return u[0] === 'wf' ? { cards: [c], found: (c / 13) | 0 } : { cards: [c], col: u[3] };
   return { stock: true };
 }
-// glows the cards to move, then the place they go
+// shows a hint: glows the cards to move, then the place they go, or just the deck if it's time to draw
 function flashHint(h) {
   // restarts the glow if it's already on
   const glow = el => { el.classList.remove('hint'); void el.offsetWidth; el.classList.add('hint'); setTimeout(() => el.classList.remove('hint'), 1100); };
   sfx('tap');
   if (h.stock) { glow(S.stock.length ? cardEls[top(S.stock)] : slotEls.stock); return; }
   h.cards.forEach(c => glow(cardEls[c]));
+  // then the place they go
   setTimeout(() => {
     if (h.found != null) glow(S.found[h.found].length ? cardEls[top(S.found[h.found])] : slotEls['f' + h.found]);
     else glow(S.tab[h.col].length ? cardEls[top(S.tab[h.col])] : slotEls['t' + h.col]);
@@ -1556,7 +1566,7 @@ function renderHelp() {
 
 // ---------- backup / restore ----------
 // A small JSON file with stats, settings, the game in progress and cached daily deals. On Android it goes
-// through the system file picker (AndroidFiles bridge in MainActivity); in a browser, download / file input.
+// through the system file picker (AndroidFiles bridge in MainActivity); elsewhere, a download and a file input.
 function backupData() {   // everything that goes in the file
   const daily = {};
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('aws.daily.')) daily[k.slice(4)] = LS.get(k.slice(4)); } } catch (e) {}
@@ -1587,10 +1597,10 @@ window.onBackupPicked = text => {
   if (!d || d.app !== 'awesome-solitaire' || !d.stats || !d.stats[1] || !d.stats[3]) { backupNote("That file isn't an Awesome Solitaire backup."); return; }
   const when = d.exported ? new Date(d.exported).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : 'an earlier date';
   dialog('Restore backup?', `Replace your stats, settings and saved game with the backup from ${when}?`, [
-    { text: 'Restore', tap: () => { closeDialog(); restoreBackup(d); } },
+    { text: 'Restore', tap: () => { closeDialog(); restoreBackup(d); } },   // yes, go ahead
     { img: 'cancel', wide: true, tap: closeDialog }]);
 };
-// replaces the stats, settings, daily deals and game in progress with a backup's
+// loads a backup: its stats, settings and game in progress replace the current ones, and its daily deals are added
 function restoreBackup(d) {
   stats = Object.assign({ 1: blankStats(), 3: blankStats(), daily: {} }, d.stats);
   [1, 3].forEach(m => stats[m] = Object.assign(blankStats(), stats[m]));
@@ -1618,6 +1628,7 @@ function wire() {
   $('#mi-info').addEventListener('click', () => show('info', true));
   $$('.back').forEach(b => wireImgBtn(b, () => show('menu', true)));
   $$('[data-flavor]').forEach(b => b.addEventListener('click', () => { if (window.Sfx) Sfx.drawMode(1); settings.flavor = b.dataset.flavor; saveSettings(); applyTheme(); renderSettings(); }));
+  // Draw 1 / Draw 3: a game nobody has started is dealt again in the new mode
   $$('[data-mode]').forEach(b => b.addEventListener('click', () => {
     settings.mode = +b.dataset.mode; saveSettings();
     if (window.Sfx) Sfx.drawMode(settings.mode);
@@ -1644,10 +1655,11 @@ function wire() {
   wireImgBtn($('#backup-stats'), exportBackup);
   wireImgBtn($('#restore-stats'), importBackup);
   wireImgBtn($('#reset-stats'), () => dialog('Reset stats?', 'This sets every statistic back to zero, including daily deal results. Your settings and the game in progress are kept.', [
-    { img: 'reset-button', wide: true, tap: () => { stats = { 1: blankStats(), 3: blankStats(), daily: {} }; LS.set('stats', stats); closeDialog(); renderStats(); backupNote('Stats reset.'); } },
+    { img: 'reset-button', wide: true, tap: () => { stats = { 1: blankStats(), 3: blankStats(), daily: {} }; LS.set('stats', stats); closeDialog(); renderStats(); backupNote('Stats reset.'); } },   // yes, go ahead
     { img: 'cancel', wide: true, tap: closeDialog }]));
   $('#btn-menu').addEventListener('click', () => { if (dealing()) return; stopFx(); show('menu', true); });
   $('#btn-undo').addEventListener('click', () => { if (!finishing && !dealing()) undo(); });
+  // the cards button: opens the New Game menu, with only the choices that make sense right now
   $('#btn-deal').addEventListener('click', () => {
     if (finishing || dealing()) return;
     const inProgress = S && S.started && !S.won;
@@ -1687,6 +1699,7 @@ const Stars = (() => {
   // drift speeds in points/s, measured from a recording of the original (~5 pt/s for the brighter layer)
   const LAYERS = [{ size: 640, speed: 2.5, nudge: 0.6 }, { size: 800, speed: 5, nudge: 1 }];
   const NUDGE = 0.30;                                        // full sideways tilt = 30% of the screen width
+  // tilting the phone moves the stars: turns how it's held into how far each way they should drift
   addEventListener('deviceorientation', e => {
     if (e.gamma == null || e.beta == null) return;
     // Use the direction of "up" in screen coordinates rather than the raw angles: beta/gamma flip
@@ -1697,7 +1710,7 @@ const Stars = (() => {
     // front/back is measured from however the phone is usually held (slowly adapting)
     if (base.b == null) base.b = upright;
     base.b += (upright - base.b) * 0.0008;
-    const cl = v => Math.max(-1, Math.min(1, v)), FULL = Math.sin(25 * Math.PI / 180);   // ~25 degrees = full effect
+    const cl = v => Math.max(-1, Math.min(1, v)), FULL = Math.sin(25 * Math.PI / 180);   // keeps v from -1 to 1; ~25 degrees = full effect
     tilt.x = cl(sideways / FULL); tilt.y = cl((upright - base.b) / FULL);
   });
   // Menu galaxy pan, measured from the original: the 1024x960 picture fills the screen's height (at 1.02x) and
@@ -1750,8 +1763,8 @@ const Stars = (() => {
   return { start() { if (!raf) raf = requestAnimationFrame(frame); } };      // starts the animation (once)
 })();
 
-// The Android back button (MainActivity calls this): closes what's open, or goes to the menu. -> false if there's nothing
-// to go back from, which closes the app.
+// The Android back button (MainActivity calls this): closes what's open, or goes to the menu. -> false on the menu, which
+// closes the app. Does nothing during the splash.
 window.androidBack = function () {
   if (!$('#dialog').classList.contains('hidden')) { closeDialog(); return true; }
   if (!$('#cropper').classList.contains('hidden')) { closeCropper(); return true; }
@@ -1791,7 +1804,7 @@ show('splash');
 setTimeout(() => { if (current === 'splash' && !turning) show('menu', true); }, 1300);
 if (wantsSolvedDeal()) prefetchWinnable(settings.mode);
 // test hook for the automated test suite; only present when the page is opened with #test
-if (location.hash === '#test') window.__T = { get S() { return S; }, get positions() { return positions; }, get undoLen() { return undoStack.length; },
-  get finishing() { return finishing; }, get current() { return current; }, get winActive() { return winActive; }, get U() { return U; }, get stats() { return stats; }, get turning() { return turning; },
+if (location.hash === '#test') window.__T = { get S() { return S; }, get positions() { return positions; }, get undoLen() { return undoStack.length; },   // getters, because these change during play
+  get finishing() { return finishing; }, get current() { return current; }, get winActive() { return winActive; }, get U() { return U; }, get stats() { return stats; }, get turning() { return turning; },   // (the same)
   settings, Custom, setCustom, openCropper, finishCrop, Crop, autoTarget, cardsAt, legal, doMove, tapStock, undo, newGame, deal, dealing, layoutGeo, solvePlan, showHint, show };
 })();

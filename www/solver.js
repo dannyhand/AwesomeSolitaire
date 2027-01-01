@@ -198,9 +198,9 @@ function KSolverFactory(root) {
   }
 
   // Baby Mode: can a simple player who never peeks at face-down cards win from here? The player plays to the
-  // foundations whenever it can, prefers moves that uncover a hidden card, puts kings into empty columns only
-  // to free a hidden card, plays the waste onto the board, and otherwise draws (recycling the deck until a
-  // whole pass changes nothing). -> its winning moves in solve()'s format, or null if it gets stuck
+  // foundations whenever it can, prefers moves that uncover a hidden card, plays the waste onto the board, and
+  // otherwise draws (recycling the deck until a whole pass changes nothing). Kings go into empty columns only from
+  // the waste, or to free a hidden card. -> its winning moves in solve()'s format, or null if it gets stuck
   function blindPath(g) {
     const cols = g.tab.map(t => t.slice()), down = g.down.slice(), found = g.found.slice(), path = [];
     const st = g.stock.slice(), wa = g.waste.slice();
@@ -284,8 +284,9 @@ function KSolverFactory(root) {
     return moves;
   }
 
-  // Visible moves worth checking before a planned draw. Partial runs are only preferred when the
-  // continuation immediately moves the card they uncover to a foundation.
+  // The moves that can be made without drawing, in solve()'s format, for a hint to consider before "draw": cards to a
+  // foundation, moves that turn over a hidden card, runs lifted off a card that can go to its foundation (only worth it
+  // if that card goes next, which the hint job in game.js checks), then the waste card.
   function preferredMoves(g) {
     const { tab, down, found, waste } = g, moves = [];
     const toF = c => found[suit(c)] === rank(c) - 1;   // can c go on its foundation?
@@ -310,9 +311,10 @@ function KSolverFactory(root) {
   // after another never goes in circles.
   function nextMove(g) {
     const { tab, down, found } = g;
-    // the playable card of a pile; is c a king; can c go on its foundation; can c go on card t?
-    const top = a => a[a.length - 1], king = c => rank(c) === 13, toF = c => found[suit(c)] === rank(c) - 1;
-    const fits = (c, t) => red(c) !== red(t) && rank(t) === rank(c) + 1;
+    const top = a => a[a.length - 1],                                     // the playable card of a pile
+      king = c => rank(c) === 13,                                         // is c a king?
+      toF = c => found[suit(c)] === rank(c) - 1;                          // can c go on its foundation?
+    const fits = (c, t) => red(c) !== red(t) && rank(t) === rank(c) + 1;  // can c go on card t?
     // columns that card c can move to from column `from` (kings: the first empty one)
     const spots = (c, from) => tableauSpots(tab, c, from);
     // [position in draw order, card] for each deck card that can come up: the rest of this pass, then a fresh one

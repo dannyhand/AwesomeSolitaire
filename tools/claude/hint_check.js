@@ -11,15 +11,18 @@ const K = require(path.join(ROOT, 'www/solver.js')), game = fs.readFileSync(path
 const [WIN, DAILY, HINT] = vm.runInNewContext(game.match(/^const WIN_BUDGET = .*$/m)[0] + '\n[WIN_BUDGET, DAILY_BUDGET, HINT_BUDGET]');
 // the solver worker's own jobs, cut out of game.js
 const first = game.indexOf('const ops = K => ({'), ops = vm.runInNewContext(game.slice(first, game.indexOf('\n  });', first) + 6) + '\nops', {})(K);
-const suit = c => (c / 13) | 0, rank = c => c % 13 + 1, red = c => suit(c) < 2, top = t => t[t.length - 1];   // as in solver.js
+const suit = c => (c / 13) | 0, rank = c => c % 13 + 1, red = c => suit(c) < 2, top = t => t[t.length - 1];   // a card's suit, its rank, is it red?, and a pile's top card
 // milliseconds, for timing
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 
 // plays one move (solver.js lists the formats) on position g, and throws if the rules don't allow it
 function play(g, u) {
-  const bad = () => { throw Error('illegal hint: ' + JSON.stringify(u)); };
+  const bad = () => { throw Error('illegal hint: ' + JSON.stringify(u)); };   // stops the whole check
+  // puts cards on column k, if the first of them fits there
   const toColumn = (cards, k) => { const c = cards[0], t = g.tab[k]; if (t.length ? red(c) === red(top(t)) || rank(top(t)) !== rank(c) + 1 : rank(c) !== 13) bad(); t.push(...cards); };
+  // puts card c on its foundation, if it's the next one up
   const toFoundation = c => { if (g.found[suit(c)] !== rank(c) - 1) bad(); g.found[suit(c)]++; };
+  // turns up column k's top card if it's hidden
   const flip = k => { if (g.tab[k].length && g.down[k] >= g.tab[k].length) g.down[k] = g.tab[k].length - 1; };
   if (u[0] === 'tf') { toFoundation(g.tab[u[1]].pop()); flip(u[1]); }
   else if (u[0] === 'tt') { if (g.tab[u[1]].length - u[3] < g.down[u[1]]) bad(); toColumn(g.tab[u[1]].splice(-u[3]), u[2]); flip(u[1]); }
@@ -29,7 +32,7 @@ function play(g, u) {
 }
 // draws from the deck, or turns it over
 function draw(g) { if (g.stock.length) for (let i = 0; i < g.mode && g.stock.length; i++) g.waste.push(g.stock.pop()); else g.stock = g.waste.splice(0).reverse(); }
-// is the rest just auto-finish?
+// is nothing hidden and the deck used up? The rest then plays itself
 const won = g => g.down.every(d => d <= 0) && !g.stock.length && !g.waste.length;
 
 let problems = 0;

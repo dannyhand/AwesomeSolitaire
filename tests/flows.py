@@ -71,6 +71,7 @@ async def run(name, fn, b):
 
 # ---------------------------------------------------------------- tests
 async def t_autofinish_and_win(b):
+    """Auto-finish on a nearly won game: the win, the stats, the whole win show, and undo afterwards"""
     async with App(b, game=near_win(), stats={1: {'played': 3, 'won': 1, 'streak': 1, 'bestStreak': 1, 'bestTime': 500, 'bestMoves': 200, 'bestScore': 10}, 3: {'played': 0, 'won': 0, 'streak': 0, 'bestStreak': 0, 'bestTime': None, 'bestMoves': None, 'bestScore': 0}}) as a:
         await a.play()
         check('auto-finish button appears when the game is solvable', await a.pg.is_visible('#btn-autofinish'))
@@ -220,6 +221,7 @@ async def t_hint_leaves_menu_open(b):
     """a slow hint is dropped if a menu has been opened in the meantime"""
     async with App(b) as a:
         await a.play()
+        # slow the solver down so the hint answer arrives after the menu is open
         await a.ev("const P=Worker.prototype.postMessage; Worker.prototype.postMessage=function(m){ const t=this, args=arguments; if(m&&m.op==='hint') setTimeout(()=>P.apply(t,args),900); else P.apply(t,args) }; 0")
         await a.ev("__T.deal(KSolver.seededDeck(206), null, 3)"); await a.idle()      # this one answers with a message
         await a.pg.click('#btn-hint'); await a.pg.click('#btn-deal'); await a.pg.wait_for_timeout(2500)
@@ -283,6 +285,7 @@ async def t_back_button(b):
 
 
 async def t_scoring_no_farming(b):
+    """moving a card back and forth between two places doesn't keep earning points"""
     # Q♥ can sit on either black king; bounce it between them
     used = {38, 51, 24}
     rest = [c for c in range(52) if c not in used]
@@ -325,6 +328,7 @@ async def t_mode_switch_started_game(b):
 
 
 async def t_old_save(b):
+    """a game saved by an old version still loads, without Restart Deal"""
     # a save from the very first build had none of the newer fields
     old = {'stock': list(range(24)), 'waste': [], 'found': [[], [], [], []], 'tab': [[24], [25, 26], [27, 28, 29], [30, 31, 32, 33], [34, 35, 36, 37, 38], [39, 40, 41, 42, 43, 44], [45, 46, 47, 48, 49, 50, 51]],
            'up': [False] * 52, 'fan': 0, 'moves': 3, 'time': 30, 'mode': 1, 'started': True, 'won': False}
@@ -396,6 +400,7 @@ async def t_reset_stats(b):
 async def t_first_launch_and_panels(b):
     """a brand-new player's defaults, the back buttons in landscape, and the links on the Info screen"""
     ctx = await b.new_context(viewport={'width': 915, 'height': 412})
+    # nothing saved, and the page can't save its own game on the way out either
     pg = await ctx.new_page(); await pg.goto(URL); await pg.evaluate("localStorage.clear(); Storage.prototype.setItem = () => {}")
     await pg.reload(); await pg.wait_for_timeout(2200)
     check('a brand-new player starts on Draw 3', await pg.evaluate("__T.settings.mode === 3 && __T.S.mode === 3"))
@@ -440,7 +445,7 @@ PLAY = r"""async (mode) => {
   let deck = null; for (let n = 0; n < 50 && !deck; n++) { const d = K.seededDeck(1000 + n * 7 + mode); if (K.solveDeck(d, mode, 60000)) deck = d; }
   T.deal(deck, null, mode); await new Promise(r => setTimeout(r, 2500));
   const path = K.solveDeck(deck, mode, 60000, true);
-  const S = () => T.S, top = a => a[a.length - 1];
+  const S = () => T.S, top = a => a[a.length - 1];   // the game as it is now; the playable card of a pile
   let Tl = S().stock.slice().reverse();   // solver talon (waste then stock reversed)
   for (const u of path) {
     if (u[0] === 'tf') { const i = u[1]; const t = S().tab[i]; T.doMove({ pile: 'tab', i, j: t.length - 1 }, { pile: 'found', i: (u[2] / 13) | 0 }); }
@@ -456,8 +461,8 @@ PLAY = r"""async (mode) => {
 
 
 async def t_full_game_wins(b):
-    # a whole winnable game played move by move through the real game code (the solver picks the moves), so
-    # streak/Solid/Cunning callouts happen along the way, like a real game
+    """a whole winnable game played move by move through the real game code (the solver picks the moves), so that
+    streak/Solid/Cunning callouts happen along the way, like in a real game"""
     for mode in [1, 3]:
         async with App(b, settings={'hires': True, 'sound': True, 'haptics': True, 'mode': mode}) as a:
             await a.play()

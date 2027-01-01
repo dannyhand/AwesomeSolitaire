@@ -51,7 +51,7 @@
     if (v.soft) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = SOFT_HZ; f.Q.value = .5; src.connect(f); out = f; }
     out.connect(g); g.connect(master); src.start(now + (opts.delay || 0), offset);
   }
-  // Settings: Draw 1 = a single card slide, Draw 3 = three quick slides
+  // for the Settings buttons: three quick card slides for Draw 3, a single one for Draw 1 or a flavor
   function drawMode(n) {
     if (n === 3) [0, .085, .17].forEach((d, k) => play('card', { delay: d, rate: 1.18 + k * .04, gain: .8, vary: .04 }));
     else play('card');
