@@ -107,6 +107,7 @@ function activate(id) {
   if (id === 'game' && !dealing()) render(true);
   if (id === 'stats') renderStats();
   if (id === 'settings') renderSettings();
+  Stars.wake();
 }
 let queuedShow = null;       // the latest show() asked for during a turn; it runs when the turn ends
 // Goes to a screen, then calls `then`. `turn` uses the original's 3D card-turn: the old screen turns edge-on, then the
@@ -137,6 +138,7 @@ function applyTheme() {
   app.classList.toggle('hd', !!settings.hires);
   app.classList.toggle('no-stars', !settings.stars);
   FLAVORS.forEach(n => app.classList.toggle('flavor-' + n, n === f));
+  Stars.wake();
   $('.game-bg').style.backgroundImage = `url(${Custom.bg || IMG(`bg-${f}.jpg`)})`;
   sizeBg();
   $$('img').forEach(im => { const src = im.getAttribute('src') || ''; if (/^img\//.test(src)) im.src = IMG(src.replace(/^img\/(hd\/)?/, '')); });
@@ -1681,7 +1683,7 @@ function wire() {
   });
   wireImgBtn($('#btn-autofinish'), runAutoFinish);
   addEventListener('resize', () => { $$('.stars').forEach(el => el._tw = 0); sizeUp(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && S) save(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (S) save(); } else Stars.wake(); });
   addEventListener('pagehide', () => { if (S) save(); });
 }
 
@@ -1700,7 +1702,7 @@ const Stars = (() => {
   const LAYERS = [{ size: 640, speed: 2.5, nudge: 0.6 }, { size: 800, speed: 5, nudge: 1 }];
   const NUDGE = 0.30;                                        // full sideways tilt = 30% of the screen width
   // tilting the phone moves the stars: turns how it's held into how far each way they should drift
-  addEventListener('deviceorientation', e => {
+  function onTilt(e) {
     if (e.gamma == null || e.beta == null) return;
     // Use the direction of "up" in screen coordinates rather than the raw angles: beta/gamma flip
     // abruptly when the phone is held near vertical (gimbal lock), but this vector stays continuous.
@@ -1712,7 +1714,19 @@ const Stars = (() => {
     base.b += (upright - base.b) * 0.0008;
     const cl = v => Math.max(-1, Math.min(1, v)), FULL = Math.sin(25 * Math.PI / 180);   // keeps v from -1 to 1; ~25 degrees = full effect
     tilt.x = cl(sideways / FULL); tilt.y = cl((upright - base.b) / FULL);
-  });
+  }
+  let tiltOn = false;
+  // turns the motion sensor on or off; it's only listened to while stars are on screen, to save power
+  function listenTilt(on) {
+    if (on === tiltOn) return;
+    tiltOn = on;
+    if (on) addEventListener('deviceorientation', onTilt); else removeEventListener('deviceorientation', onTilt);
+  }
+  function starScreen() {   // the showing screen, if its stars are visible
+    const scr = $('#' + current); if (!scr || !scr.querySelector('.stars')) return null;
+    if (current === 'game' && (!settings.stars || settings.flavor === 'mundane')) return null;    // stars are hidden there
+    return scr;
+  }
   // Menu galaxy pan, measured from the original: the 1024x960 picture fills the screen's height (at 1.02x) and
   // slides from one side edge to the other and back at 0.54% of its width per second (~72s per sweep on an
   // iPod), only while the menu is showing
@@ -1727,13 +1741,16 @@ const Stars = (() => {
     el.style.backgroundSize = `${w.toFixed(1)}px ${h.toFixed(1)}px`;
     el.style.backgroundPosition = `${(-pan.p).toFixed(2)}px ${((innerHeight - h) / 2).toFixed(1)}px`;
   }
-  // one frame: the galaxy on the menu, and the stars on whichever screen has them
+  // one frame: the galaxy on the menu, and the stars on whichever screen has them.
+  // The loop stops itself when there is nothing to move (wake() restarts it).
   function frame(t) {
+    const scr = document.hidden ? null : starScreen();
+    listenTilt(!!scr);
+    if (!scr && (document.hidden || current !== 'menu')) { raf = 0; last = 0; return; }
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
     if (current === 'menu') panMenu(dt);
-    const scr = $('#' + current); if (!scr || !scr.querySelector('.stars')) return;
-    if (current === 'game' && (!settings.stars || settings.flavor === 'mundane')) return;    // stars are hidden there
+    if (!scr) return;
     ang += dt * 0.05 * Math.sin(t / 23000);                 // direction wanders slowly around the screen
     const dx = Math.cos(ang), dy = Math.sin(ang);
     const ease = tau => 1 - Math.exp(-dt / tau);             // how far to glide this frame, for a time constant of tau s
@@ -1760,7 +1777,10 @@ const Stars = (() => {
       el.style.transform = `translate3d(${(px - tw).toFixed(1)}px,${(py - th).toFixed(1)}px,0)`;
     });
   }
-  return { start() { if (!raf) raf = requestAnimationFrame(frame); } };      // starts the animation (once)
+  // starts the animation if it isn't running; call after anything that may bring stars or the menu into view
+  const wake = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  if (location.hash === '#test') window.__stars = { running: () => !!raf, tilt: () => tiltOn };   // for the tests: is the loop running, is the sensor on
+  return { start: wake, wake };
 })();
 
 // The Android back button (MainActivity calls this): closes what's open, or goes to the menu. -> false on the menu, which

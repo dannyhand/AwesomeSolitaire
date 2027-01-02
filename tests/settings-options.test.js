@@ -1,4 +1,4 @@
-// Test for the Settings screen's flavor and game mode pictures. Run with: node --test tests/settings-options.test.js
+// Tests for the Settings screen's flavor and game mode pictures, and for the star animation pausing when Stars are hidden. Run with: node --test tests/settings-options.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -55,4 +55,46 @@ test('Settings separates gameplay and app options, and Help explains hints', () 
   assert.deepEqual(ids(gameplay), ['opt-autofinish', 'opt-winnable', 'opt-winning-hints', 'opt-baby', 'opt-debugwin']);
   assert.deepEqual(ids(app), ['opt-lefty', 'opt-stars', 'opt-sound', 'opt-haptics', 'opt-hires']);
   assert.match(html, /<div id="hint-help">\s*<h3>Hints<\/h3>/);
+});
+
+test('star loop and tilt sensor run only while stars or the menu are showing', () => {
+  const from = source.indexOf('const Stars = (() => {');
+  const to = source.indexOf('// The Android back button', from);
+  assert.ok(from >= 0 && to > from);
+  const queued = [], listeners = new Set();
+  const layer = { style: {} };
+  const screen = { querySelector: () => layer, querySelectorAll: () => [layer] };   // a screen whose stars are one layer
+  const context = {
+    current: 'game', settings: { stars: false, flavor: 'awesome' }, U: 1, innerWidth: 390, innerHeight: 844,
+    document: { hidden: false }, location: { hash: '#test' }, window: {},
+    $: selector => selector === '.menu-bg' ? { style: {} } : screen,   // every screen looks the same here
+    requestAnimationFrame: cb => { queued.push(cb); return queued.length; },   // frames run only when tick() says so
+    addEventListener: (type, fn) => { if (type === 'deviceorientation') listeners.add(fn); },   // keeps track of the tilt listener
+    removeEventListener: (type, fn) => { if (type === 'deviceorientation') listeners.delete(fn); },   // and of its removal
+  };
+  vm.runInNewContext(source.slice(from, to) + '\nglobalThis.Stars = Stars;', context);
+  const probe = context.window.__stars;
+  let t = 0;
+  const tick = () => { const cb = queued.shift(); if (cb) cb(t += 16); };   // runs the next frame, 16 ms on
+
+  context.Stars.start(); tick();
+  assert.equal(probe.running(), false, 'game with Stars off: no animation loop');
+  assert.equal(listeners.size, 0, 'game with Stars off: no tilt listener');
+
+  context.settings.stars = true; context.Stars.wake(); tick();
+  assert.equal(probe.running(), true);
+  assert.equal(listeners.size, 1);
+
+  context.settings.flavor = 'mundane'; tick();
+  assert.equal(probe.running(), false, 'Mundane hides the stars');
+  assert.equal(listeners.size, 0);
+
+  context.current = 'menu'; context.Stars.wake(); tick();
+  assert.equal(probe.running(), true, 'menu keeps panning');
+  assert.equal(listeners.size, 1);
+
+  context.document.hidden = true; tick();
+  assert.equal(probe.running(), false, 'hidden app stops the loop');
+  assert.equal(listeners.size, 0);
+  assert.equal(queued.length, 0);
 });
