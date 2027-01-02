@@ -632,6 +632,21 @@ async def t_stars_toggle(b):
         check('Stars in game: on by default; turning it off hides only the game stars', checked and on != 'none' and off == 'none' and menu != 'none', [checked, on, off, menu])
 
 
+async def t_stars_background(b):
+    """the star animation and the tilt sensor stop the moment the app goes to the background, and start again after it"""
+    async with App(b) as a:
+        now = "[__stars.running(), __stars.tilt()]"
+        async def switch(hidden):
+            """pretends that the app is hidden or back -> what's still on, before another frame can run; and a moment later"""
+            at_once = await a.ev("(Object.defineProperty(document, 'hidden', { value: %s, configurable: true }), "
+                                 "document.dispatchEvent(new Event('visibilitychange')), %s)" % (json.dumps(hidden), now))
+            await a.pg.wait_for_timeout(200)
+            return at_once, await a.ev(now)
+        before = await a.ev(now); hidden = await switch(True); back = await switch(False)
+        check('the stars and the tilt sensor stop in the background, and start again after it',
+              before == back[1] == [True, True] and hidden == ([False, False], [False, False]) and not a.errors, [before, hidden, back, a.errors])
+
+
 async def t_panel_scroll_and_margins(b):
     """Scrollable panels keep content below Back and inset from the frame."""
     async with App(b) as a:
@@ -682,7 +697,7 @@ async def main():
                  t_hints_without_a_win, t_hint_leaves_menu_open, t_play_keeps_chosen_deals,
                  t_restart_and_daily, t_back_button, t_scoring_no_farming, t_settings_persist, t_mode_switch_started_game, t_old_save, t_timer,
                  t_rotation, t_backup_bad_file, t_reset_stats, t_first_launch_and_panels, t_menu_pan, t_full_game_wins, t_debug_win, t_baby_mode, t_new_game_dialog_counts_loss, t_custom_art, t_stars_toggle]
-        tests += [t_winning_path_hint_setting, t_return_in_debug_win, t_restart_hard_daily]
+        tests += [t_winning_path_hint_setting, t_return_in_debug_win, t_restart_hard_daily, t_stars_background]
         for t in tests: await run(t.__name__, t, b)
         await b.close()
     w = max(len(n) for n, _, _ in results)
