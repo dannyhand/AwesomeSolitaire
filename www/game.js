@@ -1683,7 +1683,7 @@ function wire() {
   });
   wireImgBtn($('#btn-autofinish'), runAutoFinish);
   addEventListener('resize', () => { $$('.stars').forEach(el => el._tw = 0); sizeUp(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (S) save(); } else Stars.wake(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (S) save(); Stars.sleep(); } else Stars.wake(); });
   addEventListener('pagehide', () => { if (S) save(); });
 }
 
@@ -1779,8 +1779,11 @@ const Stars = (() => {
   }
   // starts the animation if it isn't running; call after anything that may bring stars or the menu into view
   const wake = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  // stops the animation and the motion sensor right away, for when the app goes to the background: no frames run there, so
+  // frame() can't do it. wake() starts both again
+  const sleep = () => { cancelAnimationFrame(raf); raf = 0; last = 0; listenTilt(false); };
   if (location.hash === '#test') window.__stars = { running: () => !!raf, tilt: () => tiltOn };   // for the tests: is the loop running, is the sensor on
-  return { start: wake, wake };
+  return { start: wake, wake, sleep };
 })();
 
 // The Android back button (MainActivity calls this): closes what's open, or goes to the menu. -> false on the menu, which

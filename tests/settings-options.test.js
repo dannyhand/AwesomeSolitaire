@@ -69,6 +69,7 @@ test('star loop and tilt sensor run only while stars or the menu are showing', (
     document: { hidden: false }, location: { hash: '#test' }, window: {},
     $: selector => selector === '.menu-bg' ? { style: {} } : screen,   // every screen looks the same here
     requestAnimationFrame: cb => { queued.push(cb); return queued.length; },   // frames run only when tick() says so
+    cancelAnimationFrame: () => { queued.length = 0; },   // at most one frame ever waits
     addEventListener: (type, fn) => { if (type === 'deviceorientation') listeners.add(fn); },   // keeps track of the tilt listener
     removeEventListener: (type, fn) => { if (type === 'deviceorientation') listeners.delete(fn); },   // and of its removal
   };
@@ -91,6 +92,15 @@ test('star loop and tilt sensor run only while stars or the menu are showing', (
 
   context.current = 'menu'; context.Stars.wake(); tick();
   assert.equal(probe.running(), true, 'menu keeps panning');
+  assert.equal(listeners.size, 1);
+
+  context.document.hidden = true; context.Stars.sleep();
+  assert.equal(probe.running(), false, 'going to the background stops the loop without waiting for a frame');
+  assert.equal(listeners.size, 0, '... and the tilt sensor');
+  assert.equal(queued.length, 0);
+
+  context.document.hidden = false; context.Stars.wake(); tick();
+  assert.equal(probe.running(), true, 'coming back starts it again');
   assert.equal(listeners.size, 1);
 
   context.document.hidden = true; tick();
