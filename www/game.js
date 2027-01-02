@@ -1715,8 +1715,8 @@ const Stars = (() => {
     const cl = v => Math.max(-1, Math.min(1, v)), FULL = Math.sin(25 * Math.PI / 180);   // keeps v from -1 to 1; ~25 degrees = full effect
     tilt.x = cl(sideways / FULL); tilt.y = cl((upright - base.b) / FULL);
   }
-  // the motion sensor is only listened to while stars are on screen, to save power
   let tiltOn = false;
+  // turns the motion sensor on or off; it's only listened to while stars are on screen, to save power
   function listenTilt(on) {
     if (on === tiltOn) return;
     tiltOn = on;
@@ -1779,7 +1779,7 @@ const Stars = (() => {
   }
   // starts the animation if it isn't running; call after anything that may bring stars or the menu into view
   const wake = () => { if (!raf) raf = requestAnimationFrame(frame); };
-  if (location.hash === '#test') window.__stars = { running: () => !!raf, tilt: () => tiltOn };
+  if (location.hash === '#test') window.__stars = { running: () => !!raf, tilt: () => tiltOn };   // for the tests: is the loop running, is the sensor on
   return { start: wake, wake };
 })();
 

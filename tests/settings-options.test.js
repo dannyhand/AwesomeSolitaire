@@ -63,19 +63,19 @@ test('star loop and tilt sensor run only while stars or the menu are showing', (
   assert.ok(from >= 0 && to > from);
   const queued = [], listeners = new Set();
   const layer = { style: {} };
-  const screen = { querySelector: () => layer, querySelectorAll: () => [layer] };
+  const screen = { querySelector: () => layer, querySelectorAll: () => [layer] };   // a screen whose stars are one layer
   const context = {
     current: 'game', settings: { stars: false, flavor: 'awesome' }, U: 1, innerWidth: 390, innerHeight: 844,
     document: { hidden: false }, location: { hash: '#test' }, window: {},
-    $: selector => selector === '.menu-bg' ? { style: {} } : screen,
-    requestAnimationFrame: cb => { queued.push(cb); return queued.length; },
-    addEventListener: (type, fn) => { if (type === 'deviceorientation') listeners.add(fn); },
-    removeEventListener: (type, fn) => { if (type === 'deviceorientation') listeners.delete(fn); },
+    $: selector => selector === '.menu-bg' ? { style: {} } : screen,   // every screen looks the same here
+    requestAnimationFrame: cb => { queued.push(cb); return queued.length; },   // frames run only when tick() says so
+    addEventListener: (type, fn) => { if (type === 'deviceorientation') listeners.add(fn); },   // keeps track of the tilt listener
+    removeEventListener: (type, fn) => { if (type === 'deviceorientation') listeners.delete(fn); },   // and of its removal
   };
   vm.runInNewContext(source.slice(from, to) + '\nglobalThis.Stars = Stars;', context);
   const probe = context.window.__stars;
   let t = 0;
-  const tick = () => { const cb = queued.shift(); if (cb) cb(t += 16); };
+  const tick = () => { const cb = queued.shift(); if (cb) cb(t += 16); };   // runs the next frame, 16 ms on
 
   context.Stars.start(); tick();
   assert.equal(probe.running(), false, 'game with Stars off: no animation loop');
